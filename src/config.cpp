@@ -156,11 +156,6 @@ namespace ffxiv_framegen
 				if (parse_bool(value, boolean))
 					out.require_lightwarden = boolean;
 			}
-			else if (full_key == "compat.reject_sodium_presenters")
-			{
-				if (parse_bool(value, boolean))
-					out.reject_sodium_presenters = boolean;
-			}
 			else if (full_key == "dev.probe_shared_textures")
 			{
 				if (parse_bool(value, boolean))
@@ -270,10 +265,8 @@ namespace ffxiv_framegen
 		       << "\n"
 		       << "[compat]\n"
 		       << "# Require the named add-on/module before frame generation may start.\n"
-		       << "require_renodx_nr=" << (config.require_renodx_nr ? 1 : 0) << "\n"
+			<< "require_renodx_nr=" << (config.require_renodx_nr ? 1 : 0) << "\n"
 		       << "require_lightwarden=" << (config.require_lightwarden ? 1 : 0) << "\n"
-		       << "# Refuse to load a second frame-generation presenter.\n"
-		       << "reject_sodium_presenters=" << (config.reject_sodium_presenters ? 1 : 0) << "\n"
 		       << "\n"
 		       << "[paths]\n"
 		       << "# Relative paths resolve against the add-on directory.\n"

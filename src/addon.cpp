@@ -177,15 +177,6 @@ namespace ffxiv_framegen
 		{
 			g_blocked = false;
 			g_block_reason.clear();
-			if (g_config.reject_sodium_presenters &&
-			    (g_environment.modules.sodium_dlssg ||
-			     g_environment.modules.sodium_streamline_host ||
-			     g_environment.modules.sodium_nr))
-			{
-				g_blocked = true;
-				g_block_reason = "SodiumXIV frame-generation modules are loaded; refusing a second presenter.";
-				return;
-			}
 			if (g_config.require_renodx_nr && !g_environment.modules.renodx_dlss5)
 			{
 				g_blocked = true;

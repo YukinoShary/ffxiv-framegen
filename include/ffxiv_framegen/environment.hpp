@@ -14,10 +14,6 @@ namespace ffxiv_framegen
 		bool renodx_dlss5 = false;
 		bool dlss5_bridge = false;
 		bool lightwarden = false;
-		bool sodium_nr = false;
-		bool sodium_dlssg = false;
-		bool sodium_streamline_host = false;
-		bool streamline_interposer = false;
 		bool nvngx_dlssg = false;
 		bool nvngx_dlss = false;
 		bool reshade = false;

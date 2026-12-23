@@ -102,10 +102,6 @@ namespace ffxiv_framegen
 		modules.renodx_dlss5 = module_loaded(L"renodx-dlss5.addon64");
 		modules.dlss5_bridge = module_loaded(L"dlss5-bridge.addon64");
 		modules.lightwarden = module_loaded(L"Lightwarden.addon64");
-		modules.sodium_nr = module_loaded(L"SodiumNR.dll");
-		modules.sodium_dlssg = module_loaded(L"SodiumDlssg.dll");
-		modules.sodium_streamline_host = module_loaded(L"SodiumStreamlineHost.dll");
-		modules.streamline_interposer = module_loaded(L"sl.interposer.dll");
 		modules.nvngx_dlssg = module_loaded(L"nvngx_dlssg.dll");
 		modules.nvngx_dlss = module_loaded(L"nvngx_dlss.dll");
 		modules.reshade = module_loaded(L"dxgi.dll");
@@ -241,17 +237,6 @@ namespace ffxiv_framegen
 		lines.push_back(
 			"dlss5-bridge add-on: " +
 			std::string(environment.modules.dlss5_bridge ? "loaded" : "not loaded"));
-		lines.push_back(
-			"SodiumNR: " + std::string(environment.modules.sodium_nr ? "loaded" : "not loaded"));
-		lines.push_back(
-			"SodiumDlssg: " +
-			std::string(environment.modules.sodium_dlssg ? "loaded" : "not loaded"));
-		lines.push_back(
-			"SodiumStreamlineHost: " +
-			std::string(environment.modules.sodium_streamline_host ? "loaded" : "not loaded"));
-		lines.push_back(
-			"Streamline interposer already loaded: " +
-			std::string(environment.modules.streamline_interposer ? "yes" : "no"));
 		lines.push_back(
 			"nvngx_dlssg loaded: " +
 			std::string(environment.modules.nvngx_dlssg ? "yes" : "no"));

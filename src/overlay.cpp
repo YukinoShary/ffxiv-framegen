@@ -39,7 +39,7 @@ namespace ffxiv_framegen
 	void draw_overlay(reshade::api::effect_runtime *)
 	{
 		const StatusSnapshot status = status_snapshot();
-		ImGui::SetNextWindowSize(ImVec2(640.0f, 680.0f), ImGuiCond_FirstUseEver);
+		ImGui::SetNextWindowSize(ImVec2(640.0f, 600.0f), ImGuiCond_FirstUseEver);
 		if (!ImGui::Begin(kName, nullptr, ImGuiWindowFlags_NoCollapse))
 		{
 			ImGui::End();
@@ -118,31 +118,15 @@ namespace ffxiv_framegen
 		row("ReShade dxgi.dll", status.environment.reshade_version);
 		row("Add-on path", status.environment.addon_dir.string());
 		row("Config", status.environment.config_path.string());
-		row("Private runtime", status.environment.runtime_dir.string());
-		row("Runtime complete", status.environment.private_runtime.complete ? "yes" : "no");
+		row("Runtime dir", status.environment.runtime_dir.string());
+		row("Present mode", status.config.display == DisplayMode::popup ? "popup window"
+		                                                                 : "composition");
 		row("Present count", std::to_string(status.presents));
 		{
 			char fps[64]{};
 			std::snprintf(fps, sizeof(fps), "%.1f", status.fps);
 			row("Real frames / s", fps);
 		}
-		row("Shared capture", status.shared_capture_ready ? "ready" : "not ready");
-		row("Shared copies", std::to_string(status.shared_capture_copies));
-		if (!status.shared_capture_error.empty())
-			row("Capture error", status.shared_capture_error);
-		row("Presentation hooks", status.presentation_hooks_installed ? "installed" : "off");
-		row("Wrapped swapchain", status.presentation_wrapped ? "yes" : "no");
-		row("D3D12 presents", std::to_string(status.presentation_presents));
-		row("DLSS-G initialized", status.dlssg_initialized ? "yes" : "no");
-		row("DLSS-G ready", status.dlssg_ready ? "yes" : "no");
-		if (status.dlssg_have_state)
-		{
-			row("DLSS-G status", std::to_string(status.dlssg_status));
-			row("DLSS-G frames/present", std::to_string(status.dlssg_frames_presented));
-			row("DLSS-G max generated", std::to_string(status.dlssg_max_generated_frames));
-		}
-		if (!status.presentation_error.empty())
-			row("Presentation error", status.presentation_error);
 
 		ImGui::Spacing();
 		ImGui::Separator();
@@ -176,36 +160,7 @@ namespace ffxiv_framegen
 		row("RenoDX DLSS5 NR", module_state(status.environment.modules.renodx_dlss5));
 		row("DLSS5 bridge", module_state(status.environment.modules.dlss5_bridge));
 		row("Lightwarden", module_state(status.environment.modules.lightwarden));
-		row("SodiumNR", module_state(status.environment.modules.sodium_nr));
-		row("SodiumDlssg", module_state(status.environment.modules.sodium_dlssg));
-		row("SodiumStreamlineHost",
-		    module_state(status.environment.modules.sodium_streamline_host));
-		row("sl.interposer loaded",
-		    yes_no(status.environment.modules.streamline_interposer));
 		row("nvngx_dlssg loaded", yes_no(status.environment.modules.nvngx_dlssg));
-		row("Lightwarden HDR marker",
-		    status.environment.lightwarden_hdr_marker.exists
-		        ? (status.environment.lightwarden_hdr_marker.enabled ? "enabled" : "disabled")
-		        : "absent");
-		row("Lightwarden DLSS marker",
-		    status.environment.lightwarden_dlss_marker.exists
-		        ? (status.environment.lightwarden_dlss_marker.enabled ? "enabled" : "disabled")
-		        : "absent");
-
-		ImGui::Spacing();
-		ImGui::Separator();
-		ImGui::TextUnformatted("Private runtime files");
-		ImGui::Spacing();
-		for (const auto &file : status.environment.private_runtime.files)
-		{
-			ImGui::BulletText("%s", file.name.c_str());
-			ImGui::SameLine(230.0f);
-			if (file.exists)
-				ImGui::Text("%s  (%llu bytes)", file.version.c_str(),
-				            static_cast<unsigned long long>(file.size));
-			else
-				ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.35f, 1.0f), "missing");
-		}
 
 		ImGui::Spacing();
 		ImGui::Separator();

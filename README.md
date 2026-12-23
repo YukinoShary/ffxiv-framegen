@@ -7,7 +7,7 @@ A native C++20 ReShade add-on for **Final Fantasy XIV (DirectX 11)** that adds
 Rendering (DLSSNR)**, **Lightwarden** and ReShade effect stack stay in place;
 the add-on only supplies frame generation and its presentation layer.
 
-> **Release status: v0.5.0 (`directcomposition`)**
+> **Release status: v1.0.0 (`directcomposition`)**
 > The single-process route has been built with MSVC and exercised in FFXIV on
 > Windows with ReShade 6.8.0, Lightwarden and RenoDX DLSS5 NR. DirectComposition
 > is the default release presentation path. The popup presenter remains
@@ -79,7 +79,7 @@ generation.
 - `nvngx_dlssg.dll` version **310.9.16.0** (from the existing runtime). Do not
   replace `nvngx_dlss.dll` or `nvngx_dlssnr.dll`.
 The old private Streamline runtime (`sl.*.dll`) and the
-`FFXIVFrameGenWorker.exe` route are not used by 0.5.0.
+`FFXIVFrameGenWorker.exe` route are not used by 1.0.0.
 
 ## Installation
 
@@ -150,7 +150,6 @@ effect on restart.
 | `general.multiplier` | `2` | Must be `2`; any other value is rejected and replaced with `2`. Shown as fixed 2x in the overlay. |
 | `compat.require_renodx_nr` | `0` | Refuse to start if RenoDX DLSS5 NR is not loaded. |
 | `compat.require_lightwarden` | `0` | Refuse to start if Lightwarden is not loaded. |
-| `compat.reject_sodium_presenters` | `1` | Refuse to run alongside Sodium frame-generation presenters. |
 | `paths.runtime_dir` | `runtime` | Private directory for `nvngx_dlssg.dll`; relative to the add-on. |
 | `dev.display` | `composition` | `composition` uses a DirectComposition layer on the game window; `popup` uses a separate click-through window. |
 | `dev.ngx_session` | `bridge` | Join the bridge's NGX session. `own` opens a second session and may disturb RenoDX NR. |
@@ -168,7 +167,7 @@ can mirror log lines to ReShade.
 
 Requirements: Visual Studio 2026 with the C++ desktop workload, CMake 3.25+ and
 the Windows SDK. `build.ps1` selects the Visual Studio 18 2026 x64 generator.
-The 0.5.0 tree was built with MSVC 19.52.
+The 1.0.0 tree was built with MSVC 19.52.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\build.ps1
@@ -206,7 +205,7 @@ of the fork as `dlss5-bridge.addon64` (`1.4.12-fgcontract2`). The source
 difference is in
 [docs/dlss5-bridge-fgcontract.patch](docs/dlss5-bridge-fgcontract.patch).
 
-0.5.0 uses this contract to feed the in-process DLSS-G call and leaves the
+1.0.0 uses this contract to feed the in-process DLSS-G call and leaves the
 game's swapchain, ReShade effects, RenoDX NR and Lightwarden intact. It does not
 include Streamline, a worker process or a managed runtime.
 

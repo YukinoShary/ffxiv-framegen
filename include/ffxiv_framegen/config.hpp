@@ -28,7 +28,6 @@ namespace ffxiv_framegen
 		// Compatibility expectations.
 		bool require_renodx_nr = false;
 		bool require_lightwarden = false;
-		bool reject_sodium_presenters = true;
 
 		// Development / validation.
 		bool probe_shared_textures = false;

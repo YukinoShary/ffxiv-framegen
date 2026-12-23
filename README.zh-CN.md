@@ -6,7 +6,7 @@
 **2 倍 DLSS 帧生成（DLSS-G 2x）**。现有的 **RenoDX DLSS5 神经渲染（DLSSNR）**、
 **Lightwarden** 和 ReShade 效果栈保持不变；本插件只负责帧生成及其呈现层。
 
-> **发布状态：v0.5.0（`directcomposition`）**
+> **发布状态：v1.0.0（`directcomposition`）**
 > 单进程路线已使用 MSVC 构建，并在 Windows 上的 FFXIV 中配合 ReShade 6.8.0、
 > Lightwarden 和 RenoDX DLSS5 NR 实际运行。DirectComposition 是默认的发布呈现
 > 路径；popup 呈现器作为开发者选项 `dev.display=popup` 保留。
@@ -66,7 +66,7 @@
   （`renodx-dlss5.addon64`）与 Lightwarden。
 - `nvngx_dlssg.dll` 版本 **310.9.16.0**（取自现有 runtime）。不要替换
   `nvngx_dlss.dll` 或 `nvngx_dlssnr.dll`。
-0.5.0 不使用旧的私有 Streamline 运行时（`sl.*.dll`）或
+1.0.0 不使用旧的私有 Streamline 运行时（`sl.*.dll`）或
 `FFXIVFrameGenWorker.exe` 路线。
 
 ## 安装
@@ -131,7 +131,6 @@ RTSS、MSI Afterburner 等 HUD 叠加工具会与插件的呈现路径发生 **s
 | `general.multiplier` | `2` | 必须为 `2`；其他值会被拒绝并改回 `2`。在叠加界面中显示为固定的 2x。 |
 | `compat.require_renodx_nr` | `0` | 未加载 RenoDX DLSS5 NR 时拒绝启动。 |
 | `compat.require_lightwarden` | `0` | 未加载 Lightwarden 时拒绝启动。 |
-| `compat.reject_sodium_presenters` | `1` | 拒绝与 Sodium 帧生成呈现器同时运行。 |
 | `paths.runtime_dir` | `runtime` | `nvngx_dlssg.dll` 的私有目录，相对于插件目录。 |
 | `dev.display` | `composition` | `composition` 在游戏窗口上使用 DirectComposition 图层；`popup` 使用独立的点击穿透窗口。 |
 | `dev.ngx_session` | `bridge` | 加入桥接的 NGX 会话。`own` 会打开第二个会话，可能干扰 RenoDX NR。 |
@@ -148,7 +147,7 @@ ReShade。
 ## 构建
 
 需求：带有 C++ 桌面开发工作负载的 Visual Studio 2026、CMake 3.25+ 和 Windows
-SDK。`build.ps1` 选择 Visual Studio 18 2026 的 x64 生成器。0.5.0 源码树使用
+SDK。`build.ps1` 选择 Visual Studio 18 2026 的 x64 生成器。1.0.0 源码树使用
 MSVC 19.52 构建。
 
 ```powershell
@@ -184,7 +183,7 @@ FfxivFgBridge_GetFrameV1(FfxivFgBridgeFrameV1*)
 作为 `dlss5-bridge.addon64`（`1.4.12-fgcontract2`）安装。源码差异见
 [docs/dlss5-bridge-fgcontract.patch](docs/dlss5-bridge-fgcontract.patch)。
 
-0.5.0 使用这个契约向进程内 DLSS-G 调用提供输入，并保持游戏交换链、ReShade
+1.0.0 使用这个契约向进程内 DLSS-G 调用提供输入，并保持游戏交换链、ReShade
 效果、RenoDX NR 和 Lightwarden 不变。它不使用 Streamline、工作进程或托管运行时。
 
 ## 项目结构
