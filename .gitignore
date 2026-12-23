@@ -1,5 +1,7 @@
 build/
 test-run/
+README.txt
+CONTEXT.md
 runtime/
 *.user
 *.suo

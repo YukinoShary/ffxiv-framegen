@@ -27,6 +27,7 @@
 #include "ffxiv_framegen/log.hpp"
 #include "ffxiv_framegen/overlay.hpp"
 #include "ffxiv_framegen/presentation_owner.hpp"
+#include "ffxiv_framegen/runtime_config.hpp"
 #include "ffxiv_framegen/status.hpp"
 #include "ffxiv_framegen/version.hpp"
 
@@ -118,10 +119,15 @@ namespace ffxiv_framegen
 		}
 
 		// The default route; the others are explicit developer switches.
+		bool uses_inprocess_route(const Config &config)
+		{
+			return !config.inprocess_ngx_probe && !config.own_presentation &&
+			       !config.external_worker;
+		}
+
 		bool uses_inprocess_fg(const Config &config)
 		{
-			return config.frame_generation_enabled && !config.inprocess_ngx_probe &&
-			       !config.own_presentation && !config.external_worker;
+			return config.frame_generation_enabled && uses_inprocess_route(config);
 		}
 
 		bool dlssg_model_present()
@@ -129,10 +135,29 @@ namespace ffxiv_framegen
 			std::error_code ec;
 			if (std::filesystem::is_regular_file(g_environment.game_dir / L"nvngx_dlssg.dll", ec))
 				return true;
-			// The bridge's session does not know our runtime folder; ours does.
-			return (g_config.ngx_session == NgxSession::own || g_config.synthetic_dlssg_inputs) &&
-			       std::filesystem::is_regular_file(
-					   g_environment.runtime_dir / L"nvngx_dlssg.dll", ec);
+			// Local portability fix for a read-only game directory: the private
+			// runtime copy is preloaded below, so it is usable on either session.
+			return std::filesystem::is_regular_file(
+				g_environment.runtime_dir / L"nvngx_dlssg.dll", ec);
+		}
+
+		// The bridge opens NGX with the game executable's directory. Preload the
+		// model from the private runtime so its feature lookup finds this module
+		// even when nvngx_dlssg.dll cannot be placed beside ffxiv_dx11.exe.
+		void preload_inprocess_dlssg_model()
+		{
+			if (GetModuleHandleW(L"nvngx_dlssg.dll") != nullptr)
+				return;
+			const auto path = g_environment.runtime_dir / L"nvngx_dlssg.dll";
+			std::error_code ec;
+			if (!std::filesystem::is_regular_file(path, ec))
+				return;
+			const HMODULE module = LoadLibraryExW(path.c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
+			if (module != nullptr)
+				log_info("In-process FG: preloaded nvngx_dlssg.dll from " + path.parent_path().string());
+			else
+				log_warn("In-process FG: failed to preload " + path.string() + " (error " +
+				         std::to_string(GetLastError()) + ")");
 		}
 
 		DXGI_COLOR_SPACE_TYPE dxgi_color_space(reshade::api::color_space space)
@@ -173,10 +198,11 @@ namespace ffxiv_framegen
 				g_block_reason = "Lightwarden is required but is not loaded.";
 				return;
 			}
-			if (uses_inprocess_fg(g_config))
+			if (uses_inprocess_route(g_config))
 			{
 				// Only NVIDIA's DLSS-G model is needed, no Streamline files.
-				if (!g_config.overlay_only && !dlssg_model_present())
+				if (g_config.frame_generation_enabled && !g_config.overlay_only &&
+				    !dlssg_model_present())
 				{
 					g_blocked = true;
 					g_block_reason = "Copy nvngx_dlssg.dll next to the game executable, then restart the game.";
@@ -407,6 +433,28 @@ namespace ffxiv_framegen
 		snapshot.inprocess = inprocess_fg_status();
 		return snapshot;
 	}
+
+	bool set_frame_generation_enabled(bool enabled, std::string &message)
+	{
+		message.clear();
+		std::lock_guard lock(g_state_mutex);
+		if (g_config.frame_generation_enabled == enabled)
+			return true;
+		g_config.frame_generation_enabled = enabled;
+		update_block_reason_locked();
+		inprocess_fg_set_enabled(enabled);
+		log_info(std::string("ReShade UI: general.frame_generation_enabled=") +
+		         (enabled ? "1" : "0"));
+		std::string error;
+		if (write_default_config(g_environment.config_path, g_config, error))
+		{
+			message = "Saved to FFXIVFrameGen.ini.";
+			return true;
+		}
+		message = "Applied for this session; could not save FFXIVFrameGen.ini: " + error;
+		log_warn("ReShade UI: " + message);
+		return false;
+	}
 }
 
 using namespace ffxiv_framegen;
@@ -575,8 +623,10 @@ extern "C" __declspec(dllexport) BOOL AddonInit(HMODULE module, HMODULE reshade_
 			}
 		}
 	}
-	else if (uses_inprocess_fg(config))
+	else if (uses_inprocess_route(config))
 	{
+		if (!config.overlay_only)
+			preload_inprocess_dlssg_model();
 		configure_inprocess_fg(
 			config, g_environment.runtime_dir, g_environment.game_dir, log_path.parent_path());
 		if (g_blocked)
@@ -594,6 +644,9 @@ extern "C" __declspec(dllexport) BOOL AddonInit(HMODULE module, HMODULE reshade_
 				log_warn("Native FFXIV camera hook unavailable: " + camera_error +
 				         "; falling back to Lightwarden camera data.");
 		}
+		if (!config.frame_generation_enabled)
+			log_info("In-process FG is ready; frame generation is disabled until enabled in the "
+			         "ReShade overlay.");
 	}
 	else if (config.frame_generation_enabled)
 	{

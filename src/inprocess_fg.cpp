@@ -1251,6 +1251,15 @@ namespace ffxiv_framegen
 				close_session("blocked by configuration");
 				return;
 			}
+			if (!g_config.frame_generation_enabled)
+			{
+				if (g_session != nullptr)
+				{
+					close_session("frame generation disabled");
+					set_state("disabled: general.frame_generation_enabled=0");
+				}
+				return;
+			}
 			if (g_session == nullptr &&
 			    (g_failures >= kMaxFailures || GetTickCount64() < g_next_try ||
 			     (g_ngx_mode == NgxMode::unavailable && !g_config.overlay_only)))
@@ -1536,8 +1545,43 @@ namespace ffxiv_framegen
 		g_failures = 0;
 		g_next_try = 0;
 		g_enabled = true;
-		set_state("waiting for the game swapchain");
+		set_state(config.frame_generation_enabled
+		              ? "waiting for the game swapchain"
+		              : "disabled: general.frame_generation_enabled=0");
 		log_scheduling();
+	}
+
+	void inprocess_fg_set_enabled(bool enabled)
+	{
+		std::lock_guard lock(g_mutex);
+		if (g_config.frame_generation_enabled == enabled)
+			return;
+		g_config.frame_generation_enabled = enabled;
+		if (!g_enabled)
+			return;
+
+		g_failures = 0;
+		g_next_try = 0;
+		g_stats_started = 0.0;
+		g_next_stats_log = 0.0;
+		g_stats_frames = 0;
+		g_stats_generated = g_counters.generated.load();
+		g_stats_real = g_counters.real.load();
+		g_slot_wait = 0.0;
+		g_native_present_time = 0.0;
+		g_error.clear();
+
+		if (!enabled)
+		{
+			close_session("frame generation disabled");
+			g_base_fps = 0.0;
+			g_display_fps = 0.0;
+			set_state("disabled: general.frame_generation_enabled=0");
+		}
+		else
+		{
+			set_state("enabled: waiting for the next game frame");
+		}
 	}
 
 	void inprocess_fg_set_blocked(bool blocked)

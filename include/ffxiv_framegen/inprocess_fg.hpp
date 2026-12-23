@@ -32,6 +32,7 @@ namespace ffxiv_framegen
 	void configure_inprocess_fg(const Config &config, const std::filesystem::path &runtime_dir,
 	                            const std::filesystem::path &game_dir,
 	                            const std::filesystem::path &data_dir);
+	void inprocess_fg_set_enabled(bool enabled);
 	void inprocess_fg_set_blocked(bool blocked);
 	void inprocess_fg_observe_swapchain(IDXGISwapChain *native, void *window);
 	void inprocess_fg_set_color_space(void *window, DXGI_COLOR_SPACE_TYPE color_space);

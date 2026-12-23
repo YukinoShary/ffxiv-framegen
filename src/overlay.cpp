@@ -7,6 +7,7 @@
 
 #include "ffxiv_framegen/overlay.hpp"
 #include "ffxiv_framegen/nr_bridge.hpp"
+#include "ffxiv_framegen/runtime_config.hpp"
 #include "ffxiv_framegen/status.hpp"
 #include "ffxiv_framegen/version.hpp"
 
@@ -14,6 +15,9 @@ namespace ffxiv_framegen
 {
 	namespace
 	{
+		std::string g_settings_message;
+		bool g_settings_message_ok = true;
+
 		const char *yes_no(bool value)
 		{
 			return value ? "yes" : "no";
@@ -35,7 +39,7 @@ namespace ffxiv_framegen
 	void draw_overlay(reshade::api::effect_runtime *)
 	{
 		const StatusSnapshot status = status_snapshot();
-		ImGui::SetNextWindowSize(ImVec2(640.0f, 620.0f), ImGuiCond_FirstUseEver);
+		ImGui::SetNextWindowSize(ImVec2(640.0f, 680.0f), ImGuiCond_FirstUseEver);
 		if (!ImGui::Begin(kName, nullptr, ImGuiWindowFlags_NoCollapse))
 		{
 			ImGui::End();
@@ -51,6 +55,33 @@ namespace ffxiv_framegen
 			"DLSS-G 2x inside the game process, shown on top of the game. "
 			"Depth/motion come from the dlss5-bridge fork, the camera from the game. "
 			"RTSS/RivaTuner must be disabled or excluded.");
+		ImGui::Spacing();
+
+		ImGui::Separator();
+		ImGui::TextUnformatted("General");
+		ImGui::Spacing();
+		bool enabled = status.config.frame_generation_enabled;
+		const bool can_toggle = status.inprocess.configured;
+		if (!can_toggle)
+			ImGui::BeginDisabled();
+		if (ImGui::Checkbox("Frame generation enabled", &enabled))
+		{
+			g_settings_message_ok = set_frame_generation_enabled(enabled, g_settings_message);
+		}
+		if (!can_toggle)
+			ImGui::EndDisabled();
+		ImGui::SameLine();
+		ImGui::TextDisabled("(general.frame_generation_enabled)");
+		row("Multiplier", "2x (fixed in this build)");
+		ImGui::TextDisabled("Changes apply immediately and are saved to FFXIVFrameGen.ini.");
+		if (!g_settings_message.empty())
+		{
+			ImGui::PushTextWrapPos(0.0f);
+			ImGui::TextColored(g_settings_message_ok ? ImVec4(0.55f, 0.9f, 0.6f, 1.0f)
+			                                         : ImVec4(1.0f, 0.55f, 0.2f, 1.0f),
+			                   "%s", g_settings_message.c_str());
+			ImGui::PopTextWrapPos();
+		}
 		ImGui::Spacing();
 
 		if (status.blocked)
@@ -89,8 +120,6 @@ namespace ffxiv_framegen
 		row("Config", status.environment.config_path.string());
 		row("Private runtime", status.environment.runtime_dir.string());
 		row("Runtime complete", status.environment.private_runtime.complete ? "yes" : "no");
-		row("Configured enabled", status.config.frame_generation_enabled ? "yes" : "no");
-		row("Multiplier", std::to_string(status.config.multiplier) + "x");
 		row("Present count", std::to_string(status.presents));
 		{
 			char fps[64]{};
@@ -208,15 +237,6 @@ namespace ffxiv_framegen
 				row("Frame status", bridge_error);
 			}
 		}
-
-		ImGui::Spacing();
-		ImGui::Separator();
-		ImGui::TextUnformatted("Next validation");
-		ImGui::Spacing();
-		ImGui::TextWrapped(
-			"In-game validation is still required: RenoDX DLSS5 NR with FG active, "
-			"HDR, motion-vector and camera quality. DLSS-G receives the finished "
-			"frame, so HUD elements are interpolated with the scene.");
 
 		ImGui::End();
 	}
