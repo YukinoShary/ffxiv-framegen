@@ -1,0 +1,12 @@
+build/
+test-run/
+runtime/
+*.user
+*.suo
+*.pdb
+*.ilk
+*.log
+*.tmp
+streamline-probe-output.txt
+*.obj
+.DS_Store

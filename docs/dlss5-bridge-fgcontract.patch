@@ -1,0 +1,290 @@
+diff --git a/src/bridge.h b/src/bridge.h
+index 6a7c4f8..a9a37c2 100644
+--- a/src/bridge.h
++++ b/src/bridge.h
+@@ -315,6 +315,19 @@ struct Bridge
+     // NGX contract but leaves DLSS blind to disocclusion, which shows up as the
+     // previous scene smearing into the new one.
+     bool depth_placeholder;
++
++    // FFXIVFrameGen read-only frame export. The game's final SR owns these
++    // values; this bridge only records the latest successful evaluation so a
++    // separate frame-generation add-on can consume depth/MV/jitter without
++    // installing another NGX hook.
++    UINT64       resource_generation;
++    float        frame_jitter_x;
++    float        frame_jitter_y;
++    float        frame_mv_scale_x;
++    float        frame_mv_scale_y;
++    unsigned int frame_reset;
++    bool         frame_metadata_valid;
+ };
+ 
+ static Bridge g_bridge;
++static volatile LONG g_bridge_contract_ready;
+diff --git a/src/bridge.inc b/src/bridge.inc
+index 244e3ae..d60f501 100644
+--- a/src/bridge.inc
++++ b/src/bridge.inc
+@@ -3453,6 +3453,7 @@ static bool BridgeBuildResources(ID3D11Device *dev11, const DXGI_FORMAT *fmt,
+     for (int i = 0; i < SLOT_COUNT; ++i) g_bridge.fmt[i] = fmt[i];
+     g_bridge.need_reset  = true;
+     g_bridge.frame_ready = true;
++    ++g_bridge.resource_generation;
+     return true;
+ }
+ 
+@@ -4104,6 +4105,7 @@ static void DumpSentParams()
+ 
+ static void BridgeFrameInner(ID3D11DeviceContext *ctx, const NVSDK_NGX_Parameter *gp)
+ {
++    g_bridge.frame_metadata_valid = false;
+     BridgeRescueStalledQueue();
+     if (g_bridge.disabled || !g_bridge.session_ready || gp == nullptr) return;
+ 
+@@ -4653,10 +4655,18 @@ static void BridgeFrameInner(ID3D11DeviceContext *ctx, const NVSDK_NGX_Parameter
+     MirrorFloatParam(gp, "Sharpness");
+     NeutralFloatParam(gp, "DLSS.Pre.Exposure", 1.0f);
+     NeutralFloatParam(gp, "DLSS.Exposure.Scale", 1.0f);
++    {
++        float jx = 0.0f, jy = 0.0f, sx = 1.0f, sy = 1.0f;
++        g_bridge.frame_jitter_x = gp->Get("Jitter.Offset.X", &jx) == NGX_SUCCESS ? jx : 0.0f;
++        g_bridge.frame_jitter_y = gp->Get("Jitter.Offset.Y", &jy) == NGX_SUCCESS ? jy : 0.0f;
++        g_bridge.frame_mv_scale_x = gp->Get("MV.Scale.X", &sx) == NGX_SUCCESS ? sx : 1.0f;
++        g_bridge.frame_mv_scale_y = gp->Get("MV.Scale.Y", &sy) == NGX_SUCCESS ? sy : 1.0f;
++    }
+ 
+     int reset = 0;
+     gp->Get("Reset", &reset);
+-    g_bridge.params->Set("Reset", (g_bridge.need_reset || reset || g_cfg.reset_every) ? 1 : 0);
++    g_bridge.frame_reset = (g_bridge.need_reset || reset || g_cfg.reset_every) ? 1u : 0u;
++    g_bridge.params->Set("Reset", g_bridge.frame_reset ? 1 : 0);
+     g_bridge.need_reset = false;
+ 
+     const int mode = g_cfg.mode;
+@@ -4755,6 +4765,7 @@ static void BridgeFrameInner(ID3D11DeviceContext *ctx, const NVSDK_NGX_Parameter
+         g_bridge.pending_out = v_out;
+ 
+         const UINT64 n = ++g_bridge.frames_done;
++        g_bridge.frame_metadata_valid = true;
+         // The one place a completed evaluate exists to be copied back, so the
+         // only honest place to count a delivered frame. The stage<3 returns
+         // above move frames_done as well, and they deliver nothing.
+@@ -4831,7 +4842,9 @@ static void BridgeFrame(ID3D11DeviceContext *ctx, const NVSDK_NGX_Parameter *gp)
+     // thread can land between the copies, the fence signal and the copy back.
+     const bool lock = g_bridge.mt != nullptr && g_bridge.mt->GetMultithreadProtected();
+     if (lock) g_bridge.mt->Enter();
++    EnterCriticalSection(&g_bridge_cs);
+     BridgeFrameInner(ctx, gp);
++    LeaveCriticalSection(&g_bridge_cs);
+     if (lock) g_bridge.mt->Leave();
+ 
+     QueryPerformanceCounter(&t1);
+diff --git a/src/dlss5-bridge.cpp b/src/dlss5-bridge.cpp
+index f1337f3..7a64c54 100644
+--- a/src/dlss5-bridge.cpp
++++ b/src/dlss5-bridge.cpp
+@@ -58,10 +58,11 @@
+ #include <cstdio>
+ #include <cstdarg>
+ #include <cstdint>
++#include "ffxiv_fg_bridge_contract.h"
+ #pragma comment(lib, "version.lib")
+ 
+ // Kept in step with version.rc, which is where ReShade's overlay reads it from.
+-#define BRIDGE_VERSION "1.4.12"
++#define BRIDGE_VERSION "1.4.12-fgcontract2"
+ 
+ extern "C" __declspec(dllexport) const char *NAME =
+     "DLSS 5 Bridge " BRIDGE_VERSION;
+@@ -3879,6 +3880,7 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID reserved)
+         // event a second source enters the frame path through, and an
+         // uninitialised section is not a lock that is merely unheld.
+         InitializeCriticalSection(&g_bridge_cs);
++        InterlockedExchange(&g_bridge_contract_ready, 1);
+ 
+         GetModuleFileNameA(module, g_log_path, MAX_PATH);
+         char *slash = strrchr(g_log_path, '\\');
+@@ -4070,3 +4072,72 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID reserved)
+     }
+     return TRUE;
+ }
++
++// FFXIVFrameGen read-only extension. The caller supplies the struct size; the
++// returned texture references are AddRef'd and must be Released by the caller.
++// This function never changes DLSS/NR state or presentation.
++extern "C" __declspec(dllexport) bool __cdecl FfxivFgBridge_GetFrameV1(FfxivFgBridgeFrameV1 *out)
++{
++    if (out == nullptr || out->struct_size < sizeof(FfxivFgBridgeFrameV1))
++        return false;
++
++    FfxivFgBridgeFrameV1 f = {};
++    f.struct_size = sizeof(FfxivFgBridgeFrameV1);
++    f.version = FFXIV_FG_BRIDGE_CONTRACT_VERSION;
++    if (InterlockedCompareExchange(&g_bridge_contract_ready, 1, 1) == 0)
++    {
++        *out = f;
++        return false;
++    }
++
++    EnterCriticalSection(&g_bridge_cs);
++    const bool valid = !g_bridge.disabled && g_bridge.session_ready && g_bridge.frame_ready &&
++                       g_bridge.frame_metadata_valid && !g_bridge.stalled &&
++                       g_bridge.tex11[SLOT_DEPTH] != nullptr && g_bridge.tex11[SLOT_MV] != nullptr;
++    if (valid)
++    {
++        D3D11_TEXTURE2D_DESC depth_desc = {};
++        D3D11_TEXTURE2D_DESC motion_desc = {};
++        g_bridge.tex11[SLOT_DEPTH]->GetDesc(&depth_desc);
++        g_bridge.tex11[SLOT_MV]->GetDesc(&motion_desc);
++
++        f.valid = 1;
++        f.source = static_cast<uint32_t>(g_source);
++        f.frame_id = g_bridge.frames_done;
++        f.resource_generation = g_bridge.resource_generation;
++        f.color_width = g_bridge.width;
++        f.color_height = g_bridge.height;
++        f.render_width = g_bridge.render_w;
++        f.render_height = g_bridge.render_h;
++        f.output_width = g_bridge.out_width;
++        f.output_height = g_bridge.out_height;
++        f.depth_width = depth_desc.Width;
++        f.depth_height = depth_desc.Height;
++        f.depth_format = static_cast<uint32_t>(depth_desc.Format);
++        f.motion_width = motion_desc.Width;
++        f.motion_height = motion_desc.Height;
++        f.motion_format = static_cast<uint32_t>(motion_desc.Format);
++        f.jitter_x = g_bridge.frame_jitter_x;
++        f.jitter_y = g_bridge.frame_jitter_y;
++        f.motion_scale_x = g_bridge.frame_mv_scale_x;
++        f.motion_scale_y = g_bridge.frame_mv_scale_y;
++        f.reset = g_bridge.frame_reset;
++        f.depth_is_placeholder = g_bridge.depth_placeholder ? 1u : 0u;
++        f.depth = g_bridge.tex11[SLOT_DEPTH];
++        f.motion = g_bridge.tex11[SLOT_MV];
++        f.depth->AddRef();
++        f.motion->AddRef();
++        if (g_bridge.shared[SLOT_DEPTH] != nullptr &&
++            !DuplicateHandle(GetCurrentProcess(), g_bridge.shared[SLOT_DEPTH], GetCurrentProcess(),
++                             &f.depth_handle, 0, FALSE, DUPLICATE_SAME_ACCESS))
++            f.depth_handle = nullptr;
++        if (g_bridge.shared[SLOT_MV] != nullptr &&
++            !DuplicateHandle(GetCurrentProcess(), g_bridge.shared[SLOT_MV], GetCurrentProcess(),
++                             &f.motion_handle, 0, FALSE, DUPLICATE_SAME_ACCESS))
++            f.motion_handle = nullptr;
++    }
++    LeaveCriticalSection(&g_bridge_cs);
++
++    *out = f;
++    return f.valid != 0;
++}
+diff --git a/src/ffxiv_fg_bridge_contract.h b/src/ffxiv_fg_bridge_contract.h
+new file mode 100644
+index 0000000..f426e55
+--- /dev/null
++++ b/src/ffxiv_fg_bridge_contract.h
+@@ -0,0 +1,75 @@
++// Read-only frame export for FFXIVFrameGen.
++//
++// This is an extension to the MIT-licensed dlss5-bridge add-on. It exposes the
++// game's DLSS inputs that the bridge already mirrors to its private D3D12 NGX
++// session. The bridge remains the owner of the original DLSS-SR/evaluate path.
++//
++// A caller must:
++//   * set `struct_size` to sizeof(FfxivFgBridgeFrameV1) before the call;
++//   * Release both returned textures after use;
++//   * treat the data as the latest successful DLSS evaluation, not as a
++//     guaranteed one-to-one match with a later Present (the bridge may run
++//     several DLSS views per game frame).
++
++#pragma once
++
++#include <windows.h>
++#include <d3d11.h>
++#include <stdint.h>
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++#define FFXIV_FG_BRIDGE_CONTRACT_VERSION 2u
++
++typedef struct FfxivFgBridgeFrameV1
++{
++    uint32_t struct_size;
++    uint32_t version;
++    uint32_t valid;
++    uint32_t source;             /* 1 = mirror of game DLSS, 2 = synthetic */
++
++    uint64_t frame_id;           /* bridge frames_done at this result */
++    uint64_t resource_generation;
++
++    uint32_t color_width;
++    uint32_t color_height;
++    uint32_t render_width;
++    uint32_t render_height;
++    uint32_t output_width;
++    uint32_t output_height;
++
++    uint32_t depth_width;
++    uint32_t depth_height;
++    uint32_t depth_format;       /* D3D11 shared depth-copy format */
++    uint32_t motion_width;
++    uint32_t motion_height;
++    uint32_t motion_format;      /* D3D11 shared motion-copy format */
++
++    float jitter_x;
++    float jitter_y;
++    float motion_scale_x;
++    float motion_scale_y;
++    uint32_t reset;
++
++    uint32_t depth_is_placeholder;
++    uint32_t reserved;
++
++    /* Borrowed references with one AddRef each. Caller must Release. */
++    ID3D11Texture2D *depth;
++    ID3D11Texture2D *motion;
++
++    /* Duplicated kernel handles to the same shared resources, one each.
++       Caller must CloseHandle both. Version 2 and newer. */
++    HANDLE depth_handle;
++    HANDLE motion_handle;
++} FfxivFgBridgeFrameV1;
++
++typedef bool(__cdecl *PFN_FfxivFgBridge_GetFrameV1)(FfxivFgBridgeFrameV1 *out);
++
++__declspec(dllexport) bool __cdecl FfxivFgBridge_GetFrameV1(FfxivFgBridgeFrameV1 *out);
++
++#ifdef __cplusplus
++}
++#endif
+diff --git a/src/version.rc b/src/version.rc
+index 0ba5764..b3e2acd 100644
+--- a/src/version.rc
++++ b/src/version.rc
+@@ -3,8 +3,8 @@
+ // ReShade reads the add-on's version from here and shows it in its overlay, so
+ // a bug report can name the exact build instead of describing it.
+ VS_VERSION_INFO VERSIONINFO
+- FILEVERSION    1,4,12,0
+- PRODUCTVERSION 1,4,12,0
++ FILEVERSION    1,4,12,2
++ PRODUCTVERSION 1,4,12,2
+  FILEOS         VOS_NT_WINDOWS32
+  FILETYPE       VFT_DLL
+ BEGIN
+@@ -13,11 +13,11 @@ BEGIN
+         BLOCK "040904b0"
+         BEGIN
+             VALUE "FileDescription",  "DLSS 5 Bridge"
+-            VALUE "FileVersion",      "1.4.12.0"
++            VALUE "FileVersion",      "1.4.12.2"
+             VALUE "InternalName",     "dlss5-bridge"
+             VALUE "OriginalFilename", "dlss5-bridge.addon64"
+             VALUE "ProductName",      "DLSS 5 Bridge"
+-            VALUE "ProductVersion",   "1.4.12.0"
++            VALUE "ProductVersion",   "1.4.12.2"
+         END
+     END
+     BLOCK "VarFileInfo"

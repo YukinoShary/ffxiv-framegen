@@ -1,0 +1,214 @@
+FFXIV Frame Generation - out-of-process DLSS-G 2x test build (0.3.4)
+
+IMPORTANT: this is an in-game TEST build. The worker handshake and the
+add-on -> worker -> generated-frame -> native Present path have been validated
+locally with synthetic inputs (ReShade test host, 1280x720 and 1920x1080), and
+the worker private Streamline/DLSS-G path has been validated in a standalone
+process. It has NOT yet been validated inside FFXIV with the real bridge,
+camera or Lightwarden. Expect the first in-game run to reveal integration
+issues.
+
+What changed in 0.3.0:
+- New route: NO swapchain takeover and NO Streamline/NGX in the game process.
+  ReShade, RenoDX NR, Lightwarden and the game's own swapchain stay on their
+  original path.
+- A helper process, FFXIVFrameGenWorker\FFXIVFrameGenWorker.exe, runs private
+  Streamline 2.14.16 + DLSS-G 2x on its own D3D12 device.
+- The add-on shares the final ReShade/Lightwarden colour and bridge
+  depth/motion with the worker (D3D11 NT shared handles + named shared
+  memory), receives generated frames, and appends them after the real Present
+  on the original native swapchain (below ReShade, so they are not processed
+  twice).
+- The old presentation-owner path is still present in the binary for reference
+  but is NOT used by the configuration in this package.
+
+What changed in 0.3.1:
+- Temporal order fixed: if a generated frame is ready, it is now presented
+  BEFORE the real frame (the real frame is saved, the generated frame is shown
+  through the original Present, then the saved real frame is restored to the
+  next back buffer and presented). The old 0.3.0 build appended the generated
+  frame after the real frame, which was backwards.
+- Added an optional in-process NGX coexistence probe:
+  diagnostics\FFXIVFrameGen-probe.ini (frame_generation_enabled=0, own_presentation=0,
+  inprocess_ngx_probe=1). It loads private Streamline 2.14.16 DLSS-G at
+  add-on init BEFORE RenoDX/Lightwarden, creates no swapchain and presents
+  nothing. It only logs whether early private DLSS-G initialization succeeds
+  and lets us see whether RenoDX NR/bridge still works in the same process.
+  WARNING: this probe may break RenoDX NR during that run; it is a diagnostic,
+  not a playable FG mode. To run it, copy diagnostics\FFXIVFrameGen-probe.ini over
+  FFXIVFrameGen.ini, start the game once, then copy the normal
+  FFXIVFrameGen.ini back.
+- Reminder: external worker is still a prototype. It waits up to 50 ms for a
+  generated frame before showing the real frame, so expect low frame rate.
+  The probe exists because a true in-process plugin could be much faster if
+  NGX can be shared with RenoDX.
+
+What changed in 0.3.2:
+- Worker fast mode (opt-in via the mapping header, enabled by this add-on):
+  only generated frames are captured/published; warm-up and real Present calls
+  are forwarded without a readback copy or hash. Native Present order after
+  the first 6 warm-up presents is assumed to be generated, real, generated,
+  real... (the add-on sets a mapping flag; an old worker ignores it).
+- Synthetic 1920x1080 worker probe: fast ~53.5 input fps vs default ~41.6 fps
+  (~+28%); the add-on + worker synthetic path improved from ~181 inputs/9.2s
+  to ~273 inputs/9.2s (~30 fps). It is faster but still not 60 fps; external
+  route remains a prototype.
+- Add-on now presents generated before real (already in 0.3.1), saves/restores
+  the real frame, and sets the worker mapping fast flag. 0.3.2 includes probe
+  mode too.
+
+What changed in 0.3.3:
+- Self-heal for a misplaced worker: if FFXIVFrameGenWorker.exe was copied into
+  the game root (next to ffxiv_dx11.exe) instead of the
+  FFXIVFrameGenWorker\ subfolder, the add-on (which runs inside the game and
+  can write its own folder) copies it into FFXIVFrameGenWorker\ and launches
+  it from there. Do not rely on the game-root copy.
+- The probe INI was moved out of the package root into
+  diagnostics\FFXIVFrameGen-probe.ini so it cannot be copied accidentally as
+  the normal config. The normal FFXIVFrameGen.ini is external-worker mode
+  (frame_generation_enabled=1, own_presentation=0, inprocess_ngx_probe=0).
+- Probe mode now explicitly logs that RenoDX NR/bridge is expected to fail
+  while private Streamline is loaded (confirmed in-game: probe init succeeds
+  early, then the bridge reports CreateFeature UnableToInitializeFeature and
+  disables itself; Lightwarden shaders still work).
+
+What changed in 0.3.4 (first real in-game validation of the external worker):
+- In-game on 2026-12-22 via XIVLauncherCN (SDR 1920x1080, ReShade 6.8,
+  Lightwarden, RenoDX NR, dlss5-bridge fork, private Streamline 2.14.16):
+  - worker started in its subfolder and the bridge delivered real
+    depth/motion; camera hook worked; RenoDX NR stayed active (the in-game
+    probe NR failure did NOT occur on the normal external config);
+  - worker fast mode published generated frames whose centre differed from
+    the real input; the add-on appended them before the real Present
+    (`presented worker generated frame before real Present`);
+  - screenshots of Limsa Lominsa before/after moving the character looked
+    normal (no obvious corruption).
+- IMPORTANT: RTSS / MSI Afterburner must be FULLY closed. In the first run
+  RTSS was active (GPU/CPU overlay visible) and the native Present hook was
+  entered once and then bypassed; the worker stayed at requested=0. After
+  killing RTSS, RTSSHooksLoader64, MSI Afterburner and EncoderServer and
+  restarting the game, the same build processed ~3,000 inputs with
+  `ipc_active=1` and generated frames. The add-on now detects RTSS hooks and
+  logs an explicit error instead of silently doing nothing.
+- Fixed worker access to the named IPC mapping: the worker actually runs at
+  LOW integrity (S-1-16-4096) even though the game process is medium. The
+  mapping now has an explicit permissive DACL and a low mandatory label
+  (`D:P(A;;GA;;;WD)S:(ML;;NW;;;LW)`), which made OpenFileMapping succeed.
+  (Observed in-game error before the fix: Access denied 5.)
+- Added per-stage submit diagnostics (bridge / camera / bridge dims / copy
+  wait) and periodic hook-hit logging for test builds.
+- Measured in-game pacing in Limsa (with external FG active): bridge frame
+  interval ~47-51 ms (~20 fps real inputs), worker ~19-20 app frames/s;
+  because the add-on presents a generated frame before the real frame, the
+  displayed cadence is roughly twice the real input rate (~40 fps). That is
+  better than the ~34 fps baseline measured on the title screen but NOT a
+  clean 2x; the per-frame wait for the worker is still the bottleneck.
+  Treat 0.3.4 as a functional proof-of-concept, not a performance release.
+- The in-game test used a temporary ReShade `[ADDON] AddonPath` pointing to a
+  writable mirror in the workspace (since the game folder itself is not
+  writable from the assistant session). For normal use, copy the 0.3.4 files
+  into the game folder as in the install steps above and keep `ReShade.ini`
+  at its default `AddonPath=.\`.
+
+Install (manual, close FFXIV first):
+1. Copy/replace FFXIVFrameGen.addon64 into the folder containing ffxiv_dx11.exe.
+2. Copy the whole FFXIVFrameGenWorker folder into the same folder, so you have:
+      ffxiv_dx11.exe
+      FFXIVFrameGenWorker\FFXIVFrameGenWorker.exe
+   Do NOT put FFXIVFrameGenWorker.exe directly next to ffxiv_dx11.exe: Windows
+   would then load the game's ReShade dxgi.dll into the worker process and
+   defeat the out-of-process isolation.
+3. Copy/replace the whole runtime folder (the six private Streamline 2.14.16
+   files: nvngx_dlssg.dll, sl.common.dll, sl.dlss_g.dll, sl.interposer.dll,
+   sl.pcl.dll, sl.reflex.dll).
+4. Copy/replace FFXIVFrameGen.ini. It has:
+      [general] frame_generation_enabled=1
+      [dev]     own_presentation=0
+   The worker route is selected only by frame_generation_enabled=1 with
+   own_presentation=0. If your existing INI still has own_presentation=1, you
+   are still on the old path, not this test build.
+5. If you have not already replaced it, replace the game's
+   dlss5-bridge.addon64 with optional_bridge\dlss5-bridge.addon64 (keep a
+   backup of the old file). The bridge fork is required for depth/motion.
+6. Disable RivaTuner Statistics Server / MSI Afterburner overlay for
+   ffxiv_dx11.exe. RTSS's D3D11On12 hook can crash DLSS-G workers.
+7. Start FFXIV in SDR (R8G8B8A8 swapchain). Use a scene with real motion (e.g.
+   walking / turning the camera), keep the game in the foreground, wait a few
+   seconds, and observe.
+8. To disable without editing files, set BOTH switches to 0:
+      frame_generation_enabled=0
+      own_presentation=0
+   Then restart the game.
+
+In-process NGX probe (optional diagnostic):
+- With the game closed, copy diagnostics\FFXIVFrameGen-probe.ini over
+  FFXIVFrameGen.ini (diagnostic only).
+- Start the game once in a normal scene, wait ~10 seconds, then exit.
+- FFXIVFrameGen.log should contain either:
+    "In-process NGX probe: private Streamline DLSS-G initialized early ..."
+  or
+    "In-process NGX probe: early private Streamline DLSS-G init failed: ..."
+- Also check whether RenoDX NR/bridge still works during the probe run
+  (FFXIVFrameGen.log / dlss5-bridge.log). If NR breaks when our private DLSS-G
+  initializes first, the same-process second-NGX route is ruled out.
+- Copy the normal FFXIVFrameGen.ini back before trying frame generation again.
+
+Requirements:
+- ReShade 6.8.0 with full add-on support.
+- Existing working DLSS 5 bridge fork (depth/motion handles) and Lightwarden.
+- RTSS/RivaTuner not injected into ffxiv_dx11.exe.
+- SDR only in this build: the worker path accepts only an R8G8B8A8_UNORM game
+  swapchain. HDR10 / FP16 swapchains are rejected (the game continues on the
+  normal path, no generated frames).
+
+What to look for in the logs (game folder):
+- FFXIVFrameGen.log:
+    "External FG configured: enabled=yes, synthetic_test=no"
+    "External FG worker running: 1920x1080, pid=..."
+    "External FG: native Present hook reached below ReShade (sync=..., flags=...)."
+    "External FG: appended worker generated frame after real Present (hr=0, center=...)."
+- FFXIVFrameGenWorker.log:
+    "IPC worker ready (pid=..., 1920x1080); waiting for duplicated input handles..."
+    "IPC inputs opened (color/depth/motion); state=running."
+    "worker IPC done: produced=... generated=... real=... native_presents=... requested=..."
+- If generation is not happening, likely lines are:
+    "External FG waiting for bridge: ..." (RenoDX bridge has no frame)
+    "External FG waiting for camera: ..." (native camera hook not installed)
+    "External FG: bridge depth/motion format or size differs from the shared inputs"
+    "External FG: worker disabled for this swapchain format"
+  and the worker log will show produced=0 if it never got app frames.
+- "worker window focus: acquired" refers to the worker's private focus-gate
+  workaround (it fakes GetForegroundWindow only inside its own process, so it
+  should NOT take foreground from FFXIV).
+
+Known limitations / things to judge in this test:
+- UI/HUD is part of the final ReShade frame fed to DLSS-G, so UI elements are
+  interpolated too. HUD-less generation is not implemented in this route.
+- The add-on waits up to ~25 ms after the real Present for the worker result.
+  This is a first functional prototype, not tuned pacing: expect stutter or
+  frame drops; it may not reach a clean 2x frame rate.
+- Generated frames are appended after the real Present on the native swapchain;
+  ReShade/Lightwarden do not process them again. Their overlay/timing state may
+  not know about the extra Present.
+- Depth/motion shared inputs are created at swapchain size. If the bridge's
+  depth/motion are at a different size (dynamic resolution), the add-on logs
+  the mismatch and skips generation until size/format matches.
+- The worker's output is chosen by comparing image hashes against recent real
+  inputs; a generated frame identical to the real frame is treated as real and
+  dropped. Early ~8 worker output slots are warm-up and ignored.
+- The worker has its own transparent 2x2 layered window for Streamline's
+  swapchain; it briefly shows (no activation). It should not appear in the
+  taskbar or take focus.
+- No HDR, no new DLSS-G modes, no multi-frame (3x/4x) yet; this is 2x only.
+- Logs from the worker and add-on are overwritten on each run; copy them after
+  testing if you want to send them back.
+
+Technical notes:
+- The earlier 0.2.6 presentation-owner path (own_presentation=1) was left in the
+  binary only for rollback/reference. It was not able to keep Lightwarden's
+  scene pipeline and the private Streamline/NGX coexistence healthy.
+- The out-of-process route deliberately leaves ReShade's DXGISwapChain proxy,
+  RenoDX NR, Lightwarden and the original swapchain alone. The only hook in
+  the present path is a MinHook on the native swapchain Present/Present1
+  function below ReShade, used to capture the final colour and append
+  generated frames through the original Present.

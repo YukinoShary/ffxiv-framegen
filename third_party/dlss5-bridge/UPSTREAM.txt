@@ -1,0 +1,3 @@
+upstream_commit=d1cc508a7097534c5c0e01a868ebe3b6657b932b
+upstream_repo=https://github.com/NIGos/dlss5-bridge
+
