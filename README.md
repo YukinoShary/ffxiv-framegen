@@ -5,9 +5,10 @@ A native C++20 ReShade add-on for **Final Fantasy XIV (DirectX 11)** implementin
 The existing **RenoDX DLSS5 Neural Rendering (DLSSNR)** plugin remains the sole
 owner of DLSS Super Resolution and NGX.
 
-> **Status: v0.4.0 — single-process route, not yet run on Windows.** DLSS-G is
-> called directly through NGX and shown on a click-through popup window with its
-> own swapchain; no worker process and no Streamline. Start with
+> **Status: v0.5.0 (branch `directcomposition`) — single-process route, not yet
+> run on Windows.** DLSS-G is called directly through NGX and shown on its own
+> swapchain over the game, through a DirectComposition layer or a click-through
+> popup; no worker process and no Streamline. Start with
 > [README.txt](README.txt) (install and test steps) and
 > [docs/INPROCESS.md](docs/INPROCESS.md) (design).
 >

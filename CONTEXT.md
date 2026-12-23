@@ -1,7 +1,7 @@
 # FFXIV DLSS Frame Generation ReShade Add-on
 
-> **Current route (0.4.0):** in-process DLSS-G through NGX with a popup
-> presenter, see [docs/INPROCESS.md](docs/INPROCESS.md). Code:
+> **Current route (0.5.0):** in-process DLSS-G through NGX, shown on a
+> DirectComposition layer or a popup, see [docs/INPROCESS.md](docs/INPROCESS.md). Code:
 > `src/inprocess_fg.cpp`, `src/ngx_dlssg.cpp`, `src/overlay_window.cpp`,
 > `frame_pacer.hpp`, `frame_math.hpp`. Not yet run on Windows. Older decisions
 > below that require Streamline, a worker or swapchain ownership are superseded.

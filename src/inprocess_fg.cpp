@@ -19,6 +19,7 @@
 #include "minhook/include/MinHook.h"
 
 #include "ffxiv_framegen/camera_provider.hpp"
+#include "ffxiv_framegen/composition_surface.hpp"
 #include "ffxiv_framegen/d3d12_device.hpp"
 #include "ffxiv_framegen/frame_math.hpp"
 #include "ffxiv_framegen/frame_pacer.hpp"
@@ -228,7 +229,7 @@ namespace ffxiv_framegen
 			Session(const Session &) = delete;
 			Session &operator=(const Session &) = delete;
 
-			bool start(ID3D11Device *device, HWND game, const Layout &layout,
+			bool start(ID3D11Device *device, HWND game, DisplayMode display, const Layout &layout,
 			           const std::wstring &runtime_dir, const std::wstring &game_dir,
 			           const std::wstring &data_dir, NgxMode &mode, std::string &error);
 
@@ -242,7 +243,7 @@ namespace ffxiv_framegen
 			bool stop();
 
 			const Layout &layout() const { return layout_; }
-			OverlayWindow &window() { return window_; }
+			DisplaySurface &window() { return *window_; }
 			bool presenter_failed() const { return failed_.load(); }
 			std::uint64_t presents() const { return presents_.load(); }
 			bool evaluate_failed() const
@@ -295,7 +296,7 @@ namespace ffxiv_framegen
 			void sleep_until(double target);
 
 			Layout layout_;
-			OverlayWindow window_;
+			std::unique_ptr<DisplaySurface> window_;
 			NgxDlssg generator_;
 			CameraHistory camera_;
 			bool discontinuity_ = true;
@@ -598,21 +599,26 @@ namespace ffxiv_framegen
 			desc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
 			desc.BufferCount = kBackBuffers;
 			desc.Scaling = DXGI_SCALING_STRETCH;
-			desc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
 			desc.AlphaMode = DXGI_ALPHA_MODE_IGNORE;
 			desc.Flags = tearing_supported_ ? DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING : 0u;
 			ComPtr<IDXGISwapChain1> swapchain;
-			hr = factory->CreateSwapChainForHwnd(
-				present_queue_.Get(), window_.handle(), &desc, nullptr, nullptr, &swapchain);
+			hr = window_->create_swapchain(factory.Get(), present_queue_.Get(), desc, swapchain);
+			if (FAILED(hr) && tearing_supported_)
+			{
+				log_warn("In-process FG: the display swapchain refused tearing support " + hex(hr) +
+				         "; continuing without it (no VRR).");
+				tearing_supported_ = false;
+				desc.Flags = 0;
+				swapchain.Reset();
+				hr = window_->create_swapchain(factory.Get(), present_queue_.Get(), desc, swapchain);
+			}
 			if (SUCCEEDED(hr))
 				hr = swapchain.As(&swapchain_);
 			if (FAILED(hr))
 			{
-				error = "popup swapchain creation failed " + hex(hr);
+				error = "display swapchain creation failed " + hex(hr);
 				return false;
 			}
-			factory->MakeWindowAssociation(
-				window_.handle(), DXGI_MWA_NO_WINDOW_CHANGES | DXGI_MWA_NO_ALT_ENTER);
 
 			for (UINT i = 0; i < kBackBuffers && SUCCEEDED(hr); ++i)
 			{
@@ -628,17 +634,21 @@ namespace ffxiv_framegen
 			if (SUCCEEDED(hr))
 				hr = present_list_->Close();
 			if (FAILED(hr))
-				error = "popup swapchain resources failed " + hex(hr);
+				error = "display swapchain resources failed " + hex(hr);
 			return SUCCEEDED(hr);
 		}
 
 		bool Session::start(
-			ID3D11Device *device, HWND game, const Layout &layout,
+			ID3D11Device *device, HWND game, DisplayMode display, const Layout &layout,
 			const std::wstring &runtime_dir, const std::wstring &game_dir,
 			const std::wstring &data_dir, NgxMode &mode, std::string &error)
 		{
 			layout_ = layout;
-			if (!window_.create(game, error))
+			if (display == DisplayMode::popup)
+				window_ = std::make_unique<OverlayWindow>();
+			else
+				window_ = std::make_unique<CompositionSurface>();
+			if (!window_->create(game, error))
 				return false;
 
 			ComPtr<IDXGIDevice> dxgi_device;
@@ -916,7 +926,7 @@ namespace ffxiv_framegen
 				0, tearing && tearing_supported_ ? DXGI_PRESENT_ALLOW_TEARING : 0u);
 			if (FAILED(hr))
 			{
-				log_error("In-process FG: popup Present failed " + hex(hr) + ", device " +
+				log_error("In-process FG: display Present failed " + hex(hr) + ", device " +
 				          hex(device_->GetDeviceRemovedReason()));
 				return false;
 			}
@@ -968,7 +978,7 @@ namespace ffxiv_framegen
 				{
 					applied = wanted;
 					const HRESULT hr = swapchain_->SetColorSpace1(wanted);
-					log_info("In-process FG: popup colour space " +
+					log_info("In-process FG: display colour space " +
 					         std::to_string(static_cast<int>(wanted)) + " -> " + hex(hr));
 					// Wrong colours are worse than no generated frames.
 					ok = SUCCEEDED(hr);
@@ -1008,7 +1018,8 @@ namespace ffxiv_framegen
 
 		bool Session::stop()
 		{
-			window_.hide();
+			if (window_)
+				window_->hide();
 			{
 				std::lock_guard lock(mutex_);
 				stopping_ = true;
@@ -1027,15 +1038,17 @@ namespace ffxiv_framegen
 				clean = wait_fence(present_fence_.Get(), present_value_, render_event_.get(), kGpuTimeoutMs);
 			if (!clean)
 			{
-				window_.destroy();
+				if (window_)
+					window_->destroy();
 				return false;
 			}
 			generator_.close();
-			// The swapchain has to go before the window it presents to.
+			// The swapchain has to go before the surface it presents to.
 			present_list_.Reset();
 			backbuffers_ = {};
 			swapchain_.Reset();
-			window_.destroy();
+			if (window_)
+				window_->destroy();
 			if (timer_ != nullptr)
 				CloseHandle(timer_);
 			timer_ = nullptr;
@@ -1199,7 +1212,7 @@ namespace ffxiv_framegen
 			{
 				g_next_stats_log = now + 10.0;
 				const double per_frame = 1000.0 / static_cast<double>(g_stats_frames);
-				log_info("In-process FG stats: game " + fixed(g_base_fps) + " fps, popup " +
+				log_info("In-process FG stats: game " + fixed(g_base_fps) + " fps, display " +
 				         fixed(g_display_fps) + " fps, visible=" + (visible ? "1" : "0") +
 				         ", interval " + fixed(g_counters.interval.load() * 1000.0, 2) +
 				         " ms, slot wait " + fixed(g_slot_wait * per_frame, 2) +
@@ -1322,7 +1335,7 @@ namespace ffxiv_framegen
 					                guides.render.height != guides.depth_info.height);
 				auto session = std::make_unique<Session>();
 				std::string error;
-				if (!session->start(device.Get(), g_window.load(), layout, g_runtime_dir, g_game_dir,
+				if (!session->start(device.Get(), g_window.load(), g_config.display, layout, g_runtime_dir, g_game_dir,
 				                    g_data_dir, g_ngx_mode, error))
 				{
 					if (!session->stop())
@@ -1338,7 +1351,9 @@ namespace ffxiv_framegen
 				                                 std::to_string(layout.depth.height) + ", motion scale " +
 				                                 fixed(guides.motion_scale[0]) + "," +
 				                                 fixed(guides.motion_scale[1])
-				                           : std::string(", popup test without DLSS-G")));
+				                           : std::string(", display test without DLSS-G") +
+				          (g_config.display == DisplayMode::popup ? ", on a popup window"
+				                                                   : ", on a DirectComposition layer")));
 			}
 
 			const DXGI_COLOR_SPACE_TYPE space = g_color_space.load();
@@ -1362,7 +1377,7 @@ namespace ffxiv_framegen
 			if (self == g_native.load())
 				return true;
 			// Another layer may hand ReShade a different pointer; the target
-			// window still identifies the game. Our popup never matches.
+			// window still identifies the game. Our own swapchain never matches.
 			if (self == g_other_swapchain.load())
 				return false;
 			DXGI_SWAP_CHAIN_DESC desc{};
@@ -1402,7 +1417,7 @@ namespace ffxiv_framegen
 			const HRESULT hr = original();
 			g_native_present_time += now_seconds() - started;
 			--t_present_depth;
-			// The popup covers the game; the game must not go idle because of it.
+			// Our layer covers the game; the game must not go idle because of it.
 			return covered && hr == DXGI_STATUS_OCCLUDED ? S_OK : hr;
 		}
 

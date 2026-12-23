@@ -196,6 +196,19 @@ namespace ffxiv_framegen
 				if (parse_bool(value, boolean))
 					out.overlay_only = boolean;
 			}
+			else if (full_key == "dev.display")
+			{
+				const std::string display = lower(value);
+				if (display == "composition" || display == "popup")
+					out.display =
+						display == "popup" ? DisplayMode::popup : DisplayMode::composition;
+				else
+				{
+					error += "display must be composition or popup at line " +
+					         std::to_string(line_number) + "\n";
+					ok = false;
+				}
+			}
 			else if (full_key == "dev.ngx_session")
 			{
 				const std::string session = lower(value);
@@ -251,7 +264,7 @@ namespace ffxiv_framegen
 		       << "# The camera comes from the game's Render.Camera with Lightwarden fallback.\n"
 		       << "\n"
 		       << "[general]\n"
-		       << "# Enable DLSS-G 2x generation, shown on a click-through popup window.\n"
+		       << "# Enable DLSS-G 2x generation, shown on top of the game (see dev.display).\n"
 		       << "frame_generation_enabled=" << (config.frame_generation_enabled ? 1 : 0) << "\n"
 		       << "multiplier=" << config.multiplier << "\n"
 		       << "\n"
@@ -267,8 +280,10 @@ namespace ffxiv_framegen
 		       << "runtime_dir=" << config.runtime_dir.string() << "\n"
 		       << "\n"
 		       << "[dev]\n"
-		       << "# Test the popup window alone: no DLSS-G, real frames only.\n"
+		       << "# Test the display path alone: no DLSS-G, real frames only.\n"
 		       << "overlay_only=" << (config.overlay_only ? 1 : 0) << "\n"
+		       << "# composition: DirectComposition layer on the game window. popup: separate window.\n"
+		       << "display=" << (config.display == DisplayMode::popup ? "popup" : "composition") << "\n"
 		       << "# bridge: join dlss5-bridge's NGX session. own: open a second one (may disturb NR).\n"
 		       << "ngx_session=" << (config.ngx_session == NgxSession::own ? "own" : "bridge") << "\n"
 		       << "# Superseded routes, kept for comparison only: worker process, swapchain takeover.\n"

@@ -6,10 +6,13 @@ on Windows.** Capture, DLSS-G and most of the pacing do not depend on this choic
 
 | Method | Advantages | Problems |
 |---|---|---|
-| **Popup window** (current, 0.4.0) | Own swapchain and timing; game pipeline untouched | Must handle focus, z-order, window moves, alt-tab; some capture tools miss it |
+| **Popup window** (0.4.0) | Own swapchain and timing; game pipeline untouched | Must handle focus, z-order, window moves, alt-tab; some capture tools miss it |
 | **DirectComposition layer on the game's window** | Own swapchain and timing, no second window, so no focus, mouse or window tracking | Less control over tearing and VRR; may be composited, adding around one refresh (about 4 ms at 240 Hz) |
 | **Extra Presents on the game's swapchain** | Simplest display path; nothing on top of the game | Hard to pace evenly |
 | **Replace the game's swapchain** (Streamline, FSR 3) | Standard design: one window, full control of timing | Most work and compatibility risk; 0.2 did this and broke Lightwarden |
+
+> Branch `directcomposition` (0.5.0) implements the DirectComposition option and
+> keeps the popup behind `dev.display=popup`. Not yet run on Windows.
 
 ## Notes
 

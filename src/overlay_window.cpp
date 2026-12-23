@@ -66,6 +66,19 @@ namespace ffxiv_framegen
 		return true;
 	}
 
+	HRESULT OverlayWindow::create_swapchain(
+		IDXGIFactory2 *factory, IUnknown *queue, DXGI_SWAP_CHAIN_DESC1 desc,
+		Microsoft::WRL::ComPtr<IDXGISwapChain1> &swapchain)
+	{
+		desc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
+		const HRESULT hr =
+			factory->CreateSwapChainForHwnd(queue, window_, &desc, nullptr, nullptr, &swapchain);
+		if (SUCCEEDED(hr))
+			factory->MakeWindowAssociation(
+				window_, DXGI_MWA_NO_WINDOW_CHANGES | DXGI_MWA_NO_ALT_ENTER);
+		return hr;
+	}
+
 	void OverlayWindow::update(bool ready)
 	{
 		if (!alive())

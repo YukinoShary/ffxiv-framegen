@@ -12,6 +12,13 @@ namespace ffxiv_framegen
 		own,    // open a second one; may disturb RenoDX NR
 	};
 
+	// How the presenter's swapchain is placed over the game (in-process route).
+	enum class DisplayMode
+	{
+		composition, // DirectComposition layer on the game's own window
+		popup,       // separate click-through window
+	};
+
 	struct Config
 	{
 		// Master switch for DLSS-G 2x frame generation.
@@ -31,6 +38,7 @@ namespace ffxiv_framegen
 		bool inprocess_ngx_probe = false;
 		bool external_worker = false;
 		bool overlay_only = false;
+		DisplayMode display = DisplayMode::composition;
 		NgxSession ngx_session = NgxSession::bridge;
 
 		// Paths (relative paths resolve against the add-on directory).

@@ -48,7 +48,7 @@ namespace ffxiv_framegen
 		ImGui::Separator();
 
 		ImGui::TextWrapped(
-			"DLSS-G 2x inside the game process, shown on a click-through popup window. "
+			"DLSS-G 2x inside the game process, shown on top of the game. "
 			"Depth/motion come from the dlss5-bridge fork, the camera from the game. "
 			"RTSS/RivaTuner must be disabled or excluded.");
 		ImGui::Spacing();
@@ -70,7 +70,7 @@ namespace ffxiv_framegen
 				char fps[96]{};
 				std::snprintf(fps, sizeof(fps), "%.1f -> %.1f", fg.base_fps, fg.display_fps);
 				row("Game -> displayed fps", fps);
-				row("Popup window", fg.overlay_visible ? "visible" : "hidden");
+				row("Display surface", fg.overlay_visible ? "visible" : "hidden");
 				row("Generated / real / dropped", std::to_string(fg.generated) + " / " +
 				                                      std::to_string(fg.real) + " / " +
 				                                      std::to_string(fg.dropped));

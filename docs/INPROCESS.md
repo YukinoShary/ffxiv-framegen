@@ -1,4 +1,4 @@
-# In-process route (0.4.0, default)
+# In-process route (default)
 
 Status: cross-compiled and linked with llvm-mingw on macOS; pacing and camera
 math unit-tested. **Not built with MSVC, not run on Windows.** Statements marked
@@ -64,7 +64,27 @@ search location.
 RenoDX also detours the NGX D3D12 create/evaluate exports and will see feature
 11 pass through. Whether it ignores it is unverified.
 
-## Popup window
+## Display surface
+
+`dev.display` selects one of two implementations of `DisplaySurface`. Capture,
+DLSS-G and pacing are identical for both.
+
+### `composition` (default on this branch)
+
+`src/composition_surface.cpp`: a DirectComposition target bound to the game's
+own window, showing a swapchain made with `CreateSwapChainForComposition`.
+
+- Microsoft documents that such content is always composed on top of what the
+  window itself presents, and that a window has one topmost layer. If another
+  overlay already owns it, creation fails and the log says so.
+- It moves, minimises and changes z-order with the game window, takes no input
+  and has no thread requirement.
+- It uses `FLIP_SEQUENTIAL`, as documented for composition swapchains. Tearing
+  support (needed for VRR) is requested; if refused, creation is retried without
+  it and logged.
+- Open question for the Windows test: latency and VRR compared with the popup.
+
+### `popup`
 
 Alternatives and why the popup comes first: [DISPLAY_OPTIONS.md](DISPLAY_OPTIONS.md).
 

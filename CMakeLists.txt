@@ -12,6 +12,7 @@ endif()
 add_library(FFXIVFrameGen SHARED
 	src/addon.cpp
 	src/camera_provider.cpp
+	src/composition_surface.cpp
 	src/config.cpp
 	src/d3d12_device.cpp
 	src/dlssg_host.cpp
@@ -67,6 +68,7 @@ target_link_libraries(FFXIVFrameGen PRIVATE
 	d3d12
 	dxgi
 	dxguid
+	dcomp
 	version
 	psapi
 	bcrypt

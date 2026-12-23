@@ -582,7 +582,7 @@ extern "C" __declspec(dllexport) BOOL AddonInit(HMODULE module, HMODULE reshade_
 		if (g_blocked)
 			log_error("In-process FG is blocked: " + g_block_reason);
 		if (config.overlay_only)
-			log_warn("Popup test mode (overlay_only=1): no frames are generated.");
+			log_warn("Display test mode (overlay_only=1): no frames are generated.");
 		else if (config.synthetic_dlssg_inputs)
 			log_warn("Synthetic depth/motion/camera test mode.");
 		else if (g_environment.is_ffxiv)

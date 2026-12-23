@@ -14,7 +14,7 @@ namespace ffxiv_framegen
 	// Single-process frame generation. The game's swapchain, ReShade, RenoDX and
 	// Lightwarden are left alone: finished frames are copied below ReShade on the
 	// GPU, interpolated by DLSS-G through NGX, and shown by a dedicated thread on
-	// a click-through popup window that covers the game's client area.
+	// a DirectComposition layer (or popup window) over the game's client area.
 	struct InprocessFgStatus
 	{
 		bool configured = false;
