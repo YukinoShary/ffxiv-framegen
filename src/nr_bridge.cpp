@@ -36,7 +36,7 @@ namespace ffxiv_framegen
 		if (get_frame == nullptr)
 		{
 			error = bridge_module() == nullptr
-			            ? "dlss5-bridge.addon64 is not loaded"
+			            ? "dlss5-bridge.addon64 is not loaded; restart the game with frame generation enabled"
 			            : "dlss5-bridge does not export FfxivFgBridge_GetFrameV1 (use the FFXIVFrameGen bridge fork)";
 			return false;
 		}

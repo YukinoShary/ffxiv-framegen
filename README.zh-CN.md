@@ -43,8 +43,8 @@
   **General** 分区可以在游戏中即时开启/关闭帧生成，并把选择写回 INI。
 - 进程内 DLSS-G 2x：默认 `dev.ngx_session=bridge` 加入 `dlss5-bridge` 已打开的
   NGX 会话。
-- 自包含桥接引导：如果没有已加载的 `dlss5-bridge.addon64`，FFXIVFrameGen 会自行
-  加载 `runtime\dlss5-bridge.addon64`。随附分支版本把游戏的原生 DLSS-SR 镜像到
+- 自包含桥接引导：如果没有已加载的 `dlss5-bridge.addon64`，且帧生成已开启，
+  FFXIVFrameGen 会在启动时自行加载 `runtime\dlss5-bridge.addon64`。随附分支版本把游戏的原生 DLSS-SR 镜像到
   它自己的 D3D12 会话，因此没有安装 RenoDX 也能取得深度、运动矢量和抖动数据。
 - 桥接契约 v2 提供深度、运动矢量、抖动和重置状态。
 - 通过引擎排队的 jitter getter 捕获原生相机；Lightwarden 的深度和 DoF-bridge
@@ -91,8 +91,9 @@
 5. 将 `nvngx_dlssg.dll` 310.9.16.0 放在 `ffxiv_dx11.exe` 同级目录，或放入插件的
    `runtime` 目录（`paths.runtime_dir=runtime` 时的默认位置）。放在私有目录时，
    插件会在桥接打开 NGX 前从该目录预加载它。随附的 runtime 桥接还需要在自身旁
-   放有 `nvngx_dlss.dll`：如果缺少 `runtime\nvngx_dlss.dll`，FFXIVFrameGen 会在
-   启动时把游戏现有的那份复制过去。发布压缩包不重新分发任何 NVIDIA DLL。
+   放有 `nvngx_dlss.dll`：如果 `runtime\nvngx_dlss.dll` 缺失、比游戏的版本旧或已
+   损坏，FFXIVFrameGen 会在启动时把游戏现有的那份复制过去；您自己放入的更新版本
+   会保留。发布压缩包不重新分发任何 NVIDIA DLL。
 6. 以无边框窗口或窗口模式启动游戏。首次启动会生成 `FFXIVFrameGen.ini`，默认
    关闭帧生成；其余默认值已经可用：
 
@@ -113,8 +114,9 @@
 
 7. 打开 ReShade 叠加界面（默认快捷键 `Ctrl+0`），进入
    **FFXIV Frame Generation** 插件窗口，勾选
-   **General → Frame generation enabled**。设置立即生效、无需重启，并把
-   `frame_generation_enabled=1` 写入 `FFXIVFrameGen.ini`。也可以在启动前直接
+   **General → Frame generation enabled**。该操作会把
+   `frame_generation_enabled=1` 写入 `FFXIVFrameGen.ini`。首次开启后请重启游戏，
+   以便加载随附的桥接。也可以在启动前直接
    把 INI 中的该值设为 `1`。
 
 如果游戏目录不可写，可以把 ReShade 的 `[ADDON] AddonPath` 指向一个可写的插件
@@ -132,10 +134,11 @@ RTSS、MSI Afterburner 等 HUD 叠加工具会与插件的呈现路径发生 **s
 下）。主要设置：
 
 `[general]` 的设置也可以直接在 ReShade 叠加界面的 **FFXIV Frame Generation**
-插件窗口中修改：**General → Frame generation enabled** 勾选后立即生效，无需
-重启游戏，并会把值写回 `FFXIVFrameGen.ini`；`general.multiplier` 在此显示为
-固定的 2x。in-process 路线即使启动时开关为关也会完成准备，因此可以在进入游戏
-后再从 UI 开启。下表中的其余设置仍只通过 INI 修改，重启后生效。
+插件窗口中修改：**General → Frame generation enabled** 会把值写回
+`FFXIVFrameGen.ini`，桥接已加载时立即生效；`general.multiplier` 在此显示为
+固定的 2x。如果启动游戏时开关为关，则不会加载随附的桥接，游戏自身的 DLSS
+不受影响；此时开启需要重启游戏。游戏中途关闭会停止帧生成，但桥接会保持加载，
+直到游戏退出。下表中的其余设置仍只通过 INI 修改，重启后生效。
 
 | 键 | 默认值 | 作用 |
 |---|---|---|
@@ -170,6 +173,9 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 纯逻辑测试必须以 `0 failure(s)` 结束。构建产物：
 
 - `build\addon\Release\FFXIVFrameGen.addon64` — ReShade 插件。
+- `build\addon\Release\runtime\dlss5-bridge.addon64` — 由
+  `third_party/dlss5-bridge` 源码构建的桥接分支版本。发布时请使用此文件，
+  不要沿用旧的二进制文件。
 - `build\tools\Release\pure_logic_tests.exe` — 帧节奏与相机数学测试。
 - `build\testhost\Release\ffxiv_dx11.exe` — SDR DirectComposition test host。
 - `build\tools\Release\streamline_probe.exe` — 历史 Streamline 探针。
@@ -195,10 +201,10 @@ FfxivFgBridge_GetFrameV1(FfxivFgBridgeFrameV1*)
 作为 `dlss5-bridge.addon64`（`1.4.12-fgcontract2`）安装。源码差异见
 [docs/dlss5-bridge-fgcontract.patch](docs/dlss5-bridge-fgcontract.patch)。
 
-存在顶层分支版本时，FFXIVFrameGen 直接使用它；否则会在 ReShade 初始化结束后自行
-加载 `runtime\dlss5-bridge.addon64`。加载前，如果 `runtime` 中缺少
-`nvngx_dlss.dll`，插件会把游戏现有的那份复制过去，因为 NGX 会从桥接自己的目录
-读取原生 DLSS 模型。未安装 RenoDX 时，桥接的 D3D12 会话就是普通的原生 DLSS-SR
+存在顶层分支版本时，FFXIVFrameGen 直接使用它；否则在帧生成已开启时，会在 ReShade
+初始化插件的过程中自行加载 `runtime\dlss5-bridge.addon64`。加载前，插件会让
+`runtime\nvngx_dlss.dll` 与游戏的文件保持同步；测试中，如果该目录缺少此文件，
+桥接的 NGX 会话无法初始化。未安装 RenoDX 时，桥接的 D3D12 会话就是普通的原生 DLSS-SR
 镜像，仍会提供只读的深度/运动/抖动导出，FFXIVFrameGen 随后在该会话上创建 DLSS-G。
 
 1.1.0 无论是否使用 RenoDX，都保持游戏交换链、ReShade 效果和 Lightwarden 不变；

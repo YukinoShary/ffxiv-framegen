@@ -39,6 +39,27 @@ target_include_directories(minhook PRIVATE
 	${CMAKE_CURRENT_SOURCE_DIR}/third_party/dlss5-bridge/src/minhook/src
 )
 
+# The bridge fork, always built from the vendored source and placed where the
+# add-on looks for it. Same options as third_party/dlss5-bridge/src/build.cmd.
+add_library(FFXIVFrameGenBridge SHARED
+	third_party/dlss5-bridge/src/dlss5-bridge.cpp
+	third_party/dlss5-bridge/src/version.rc
+)
+target_include_directories(FFXIVFrameGenBridge PRIVATE
+	${CMAKE_CURRENT_SOURCE_DIR}/third_party/dlss5-bridge/src/reshade
+)
+target_compile_options(FFXIVFrameGenBridge PRIVATE $<$<COMPILE_LANGUAGE:CXX>:/W4 /EHsc>)
+target_link_libraries(FFXIVFrameGenBridge PRIVATE user32 advapi32 bcrypt)
+set_target_properties(FFXIVFrameGenBridge PROPERTIES
+	CXX_STANDARD 17
+	MSVC_RUNTIME_LIBRARY "MultiThreaded"
+	PREFIX ""
+	OUTPUT_NAME "dlss5-bridge"
+	SUFFIX ".addon64"
+	RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/addon/$<CONFIG>/runtime"
+	ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bridge"
+)
+
 target_include_directories(FFXIVFrameGen PRIVATE
 	${CMAKE_CURRENT_SOURCE_DIR}/include
 	${CMAKE_CURRENT_SOURCE_DIR}/third_party/reshade/include

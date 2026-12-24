@@ -73,7 +73,7 @@ namespace ffxiv_framegen
 		ImGui::SameLine();
 		ImGui::TextDisabled("(general.frame_generation_enabled)");
 		row("Multiplier", "2x (fixed in this build)");
-		ImGui::TextDisabled("Changes apply immediately and are saved to FFXIVFrameGen.ini.");
+		ImGui::TextDisabled("Saved to FFXIVFrameGen.ini. Applies immediately once the bridge is loaded.");
 		if (!g_settings_message.empty())
 		{
 			ImGui::PushTextWrapPos(0.0f);

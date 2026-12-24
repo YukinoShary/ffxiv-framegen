@@ -1569,7 +1569,11 @@ namespace ffxiv_framegen
 		g_stats_real = g_counters.real.load();
 		g_slot_wait = 0.0;
 		g_native_present_time = 0.0;
-		g_error.clear();
+		// Final for this process, so keep the reason on screen.
+		const bool unavailable =
+			g_ngx_mode == NgxMode::unavailable && g_session == nullptr && !g_config.overlay_only;
+		if (!unavailable)
+			g_error.clear();
 
 		if (!enabled)
 		{
@@ -1577,6 +1581,10 @@ namespace ffxiv_framegen
 			g_base_fps = 0.0;
 			g_display_fps = 0.0;
 			set_state("disabled: general.frame_generation_enabled=0");
+		}
+		else if (unavailable)
+		{
+			set_state("disabled: DLSS-G is unavailable (see log); restart the game to try again");
 		}
 		else
 		{

@@ -1,7 +1,7 @@
 # In-process route (default)
 
-Status: cross-compiled and linked with llvm-mingw on macOS; pacing and camera
-math unit-tested. **Not built with MSVC, not run on Windows.** Statements marked
+Status: 1.1.0 was built with MSVC and exercised in FFXIV on Windows, with and
+without RenoDX (see README.md). Statements marked
 *hypothesis* need the in-game logs to confirm.
 
 ## Data flow
@@ -38,8 +38,10 @@ Rules:
 
 - NGX is not thread-safe, so every NGX call is made on the render thread, which
   is also where the bridge evaluates.
-- NGX is only touched after the bridge has delivered a valid frame. RenoDX NR
-  therefore always initialises first.
+- NGX is only touched after the bridge has delivered a valid frame. The bridge
+  (and RenoDX NR, when installed) therefore always initialises first.
+- The bundled bridge is loaded inside `AddonInit`, never from a thread or a later
+  callback: ReShade's add-on and event lists have no lock.
 - `NVSDK_NGX_D3D12_Shutdown` is never called; it would end the bridge's session.
 
 `dev.ngx_session` selects the session; there is no automatic fallback, because a

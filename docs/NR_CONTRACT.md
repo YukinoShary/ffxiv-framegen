@@ -1,9 +1,11 @@
-# RenoDX DLSS5 NR coexistence contract
+# Bridge and RenoDX DLSS5 NR contract
 
 ## Rule
 
-RenoDX DLSS5 NR remains the sole owner of DLSS Super Resolution, NGX
-create/evaluate and neural-rendering hooks.
+`dlss5-bridge` hooks the game's DLSS Super Resolution and owns the D3D12 NGX
+session. RenoDX DLSS5 NR is optional: when installed, it remains the sole owner
+of neural rendering on that session. Without it, the session is a plain DLSS-SR
+mirror.
 
 FFXIVFrameGen:
 
@@ -38,8 +40,8 @@ DLSS-SR/NR state.
 The fork source difference is recorded in
 [dlss5-bridge-fgcontract.patch](dlss5-bridge-fgcontract.patch). The installed
 game bridge (`1.4.12`) has no such export. The fork builds as
-`1.4.12-fgcontract2` (based on upstream 1.4.12) and is staged in
-`dist/optional_bridge/`.
+`1.4.12-fgcontract2` (based on upstream 1.4.12); `build.ps1` places it in
+`build/addon/Release/runtime/`.
 
 ## Camera data
 

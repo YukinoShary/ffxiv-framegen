@@ -12,3 +12,7 @@ runtime/
 streamline-probe-output.txt
 *.obj
 .DS_Store
+third_party/dlss5-bridge/src/dlss5-bridge.addon64
+third_party/dlss5-bridge/src/dlss5-bridge.exp
+third_party/dlss5-bridge/src/dlss5-bridge.lib
+third_party/dlss5-bridge/src/version.res

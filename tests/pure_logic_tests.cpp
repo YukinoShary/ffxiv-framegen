@@ -1,6 +1,7 @@
 // Platform-independent tests: c++ -std=c++20 -Iinclude tests/pure_logic_tests.cpp
 #include "ffxiv_framegen/frame_math.hpp"
 #include "ffxiv_framegen/frame_pacer.hpp"
+#include "ffxiv_framegen/model_staging.hpp"
 
 #include <cmath>
 #include <cstdio>
@@ -144,12 +145,25 @@ namespace
 		check(!history.advance(zero, projection, false, second) && !history.valid(),
 		      "camera: singular matrix rejected and history dropped");
 	}
+
+	void test_model_staging()
+	{
+		const ModelFile game{"310.2.1.0", 100};
+		check(!staged_model_outdated(game, game), "staging: identical copy kept");
+		check(staged_model_outdated(game, {"310.2.0.0", 100}), "staging: older copy replaced");
+		check(staged_model_outdated({"310.10.0.0", 100}, {"310.9.0.0", 100}),
+		      "staging: versions compared as numbers");
+		check(!staged_model_outdated(game, {"310.3.0.0", 90}), "staging: newer copy kept");
+		check(staged_model_outdated(game, {"310.2.1.0", 40}), "staging: truncated copy replaced");
+		check(staged_model_outdated(game, {"unreadable", 40}), "staging: unreadable copy replaced");
+	}
 }
 
 int main()
 {
 	test_pacer();
 	test_camera();
+	test_model_staging();
 	std::printf("%d failure(s)\n", failures);
 	return failures == 0 ? 0 : 1;
 }

@@ -51,7 +51,8 @@ generation.
 - In-process DLSS-G 2x through NGX, joining the `dlss5-bridge` NGX session with
   `dev.ngx_session=bridge` by default.
 - Self-contained bridge bootstrap: when no `dlss5-bridge.addon64` is loaded,
-  FFXIVFrameGen loads `runtime\dlss5-bridge.addon64` itself. The bundled fork
+  FFXIVFrameGen loads `runtime\dlss5-bridge.addon64` itself at startup, provided
+  frame generation is enabled. The bundled fork
   mirrors the game's native DLSS-SR into its own D3D12 session, so depth,
   motion and jitter remain available with no RenoDX plugin installed.
 - Depth, motion vectors, jitter and reset state from the bridge's contract v2.
@@ -110,8 +111,9 @@ The old private Streamline runtime (`sl.*.dll`) and the
    `runtime` directory (the default `paths.runtime_dir=runtime`). In the latter
    case the add-on preloads it from that private directory before the bridge
    opens NGX. The bundled runtime bridge also needs `nvngx_dlss.dll` beside
-   itself: if `runtime\nvngx_dlss.dll` is missing, FFXIVFrameGen copies the
-   game's existing file there on startup. The release archive does not
+   itself: if `runtime\nvngx_dlss.dll` is missing, older than the game's or
+   damaged, FFXIVFrameGen copies the game's existing file there on startup. A
+   newer file you placed there yourself is kept. The release archive does not
    redistribute any NVIDIA DLLs.
 6. Start the game in borderless-windowed or windowed mode. The first launch
    creates `FFXIVFrameGen.ini` with frame generation off; the rest of the
@@ -134,8 +136,9 @@ The old private Streamline runtime (`sl.*.dll`) and the
 
 7. Open the ReShade overlay (`Ctrl+0` by default), open the
    **FFXIV Frame Generation** add-on window and tick
-   **General → Frame generation enabled**. It takes effect immediately, without
-   restarting, and writes `frame_generation_enabled=1` to `FFXIVFrameGen.ini`.
+   **General → Frame generation enabled**. It writes
+   `frame_generation_enabled=1` to `FFXIVFrameGen.ini`. Restart the game after
+   enabling it for the first time, so that the bundled bridge can be loaded.
    Alternatively, set that value to `1` in the INI before launching.
 
 If the game directory is not writable, point ReShade's `[ADDON] AddonPath` at a
@@ -156,10 +159,12 @@ the add-on folder is not writable). The main settings are:
 
 The `[general]` settings are also available in the add-on's **FFXIV Frame
 Generation** window in the ReShade overlay. **General → Frame generation
-enabled** applies immediately without restarting the game and saves the value
-back to `FFXIVFrameGen.ini`; `general.multiplier` is shown there as fixed 2x.
-The in-process route is armed at startup even when the switch is off, so it can
-be enabled later from the overlay. The settings below remain INI-only and take
+enabled** saves the value back to `FFXIVFrameGen.ini` and applies immediately
+when the bridge is already loaded; `general.multiplier` is shown there as fixed 2x.
+If the game was started with the switch off, the bundled bridge is not loaded
+and the game's DLSS is left untouched; enabling it then needs a restart.
+Switching it off during a session stops generation, but the bridge stays loaded
+until the game closes. The settings below remain INI-only and take
 effect on restart.
 
 | Key | Default | Purpose |
@@ -195,6 +200,8 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 The pure-logic tests must end with `0 failure(s)`. Build outputs:
 
 - `build\addon\Release\FFXIVFrameGen.addon64` — ReShade add-on.
+- `build\addon\Release\runtime\dlss5-bridge.addon64` — bridge fork, built from
+  `third_party/dlss5-bridge`. Ship this file; do not reuse an older binary.
 - `build\tools\Release\pure_logic_tests.exe` — frame pacer and camera math tests.
 - `build\testhost\Release\ffxiv_dx11.exe` — SDR DirectComposition test host.
 - `build\tools\Release\streamline_probe.exe` — historical Streamline probe.
@@ -224,10 +231,10 @@ difference is in
 [docs/dlss5-bridge-fgcontract.patch](docs/dlss5-bridge-fgcontract.patch).
 
 FFXIVFrameGen uses a loaded top-level fork when present; otherwise it loads
-`runtime\dlss5-bridge.addon64` itself after ReShade initialization. Before
-loading it, the add-on copies the game's existing `nvngx_dlss.dll` into
-`runtime` if that file is not already there, because NGX reads its native DLSS
-model from the bridge's own directory. With RenoDX absent, the bridge's D3D12
+`runtime\dlss5-bridge.addon64` itself while ReShade initializes it, if frame
+generation is enabled. Before loading it, the add-on brings
+`runtime\nvngx_dlss.dll` up to date with the game's file; without a copy there
+the bridge's NGX session failed to initialize in testing. With RenoDX absent, the bridge's D3D12
 session is a normal native DLSS-SR mirror; it still supplies the read-only
 depth/motion/jitter export, and FFXIVFrameGen creates DLSS-G on that session.
 
