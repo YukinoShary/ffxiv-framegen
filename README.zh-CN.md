@@ -3,17 +3,19 @@
 [English](README.md) | 简体中文
 
 一个适用于 **Final Fantasy XIV（DirectX 11）** 的原生 C++20 ReShade 插件，提供
-**2 倍 DLSS 帧生成（DLSS-G 2x）**。现有的 **RenoDX DLSS5 神经渲染（DLSSNR）**、
-**Lightwarden** 和 ReShade 效果栈保持不变；本插件只负责帧生成及其呈现层。
+**2 倍 DLSS 帧生成（DLSS-G 2x）**。现有的 **Lightwarden** 和 ReShade 效果栈保持
+不变。**RenoDX DLSS5 神经渲染（DLSSNR）** 现在是可选项：即使没有安装 RenoDX，
+插件也可以自行加载随附的桥接分支版本，并驱动一个原生 DLSS-SR 镜像。
 
-> **发布状态：v1.0.0（`directcomposition`）**
+> **发布状态：v1.1.0（`directcomposition`）**
 > 单进程路线已使用 MSVC 构建，并在 Windows 上的 FFXIV 中配合 ReShade 6.8.0、
-> Lightwarden 和 RenoDX DLSS5 NR 实际运行。DirectComposition 是默认的发布呈现
-> 路径；popup 呈现器作为开发者选项 `dev.display=popup` 保留。
+> Lightwarden 实际运行，分别验证了有 RenoDX DLSS5 NR，以及没有 RenoDX、也没有
+> 顶层桥接插件的情况。DirectComposition 是默认的发布呈现路径；popup 呈现器作为
+> 开发者选项 `dev.display=popup` 保留。
 >
-> 在已测试的 Lightwarden + RenoDX 环境中，游戏正常渲染约为原生 30 fps，插件将
-> 生成帧与真实帧交替显示，约为 60 fps。进入世界实际负载之前的标题画面、选角
-> 画面和载入/淡入阶段可能跑得更快。
+> 在已测试的城内场景中，独立桥接模式的原生渲染约为 33 fps，插件把生成帧与真实
+> 帧交替显示时约为 66 fps。标题画面、选角画面和载入/淡入阶段在进入世界实际负载
+> 之前会快得多。
 >
 > 不需要工作进程，也不需要 Streamline 运行时。
 
@@ -29,8 +31,8 @@
    `dev.display=composition`（默认）将 DirectComposition 图层挂到游戏自己的窗口，
    因此没有第二个窗口，也不处理焦点或鼠标输入。`dev.display=popup` 是 0.4.0 的
    独立点击穿透窗口，仅作为开发者选项保留。
-4. 不替换游戏自己的交换链、ReShade、RenoDX NR 或 Lightwarden。任何一步失败时，
-   图层或 popup 会隐藏，正常游戏画面仍然可见。
+4. 不替换游戏自己的交换链、ReShade、Lightwarden；如果安装了 RenoDX NR，也不替换
+   它。任何一步失败时，图层或 popup 会隐藏，正常游戏画面仍然可见。
 
 真实帧会延后约半个帧间隔，以便在两张真实帧之间显示生成的帧。这是帧生成固有的
 节奏。
@@ -41,6 +43,9 @@
   **General** 分区可以在游戏中即时开启/关闭帧生成，并把选择写回 INI。
 - 进程内 DLSS-G 2x：默认 `dev.ngx_session=bridge` 加入 `dlss5-bridge` 已打开的
   NGX 会话。
+- 自包含桥接引导：如果没有已加载的 `dlss5-bridge.addon64`，FFXIVFrameGen 会自行
+  加载 `runtime\dlss5-bridge.addon64`。随附分支版本把游戏的原生 DLSS-SR 镜像到
+  它自己的 D3D12 会话，因此没有安装 RenoDX 也能取得深度、运动矢量和抖动数据。
 - 桥接契约 v2 提供深度、运动矢量、抖动和重置状态。
 - 通过引擎排队的 jitter getter 捕获原生相机；Lightwarden 的深度和 DoF-bridge
   镜头数据作为后备。
@@ -60,27 +65,34 @@
 - Final Fantasy XIV（DirectX 11），使用无边框窗口或窗口模式，不使用独占全屏。
 - 在 Windows 设置 → 显示 → 图形 中开启硬件加速 GPU 计划。
 - 已安装 [ReShade 6.8.0](https://reshade.me/) 的完整插件版，文件为 `dxgi.dll`。
-- 支持帧生成契约的 `dlss5-bridge.addon64` 分支版本（`1.4.12-fgcontract2`）。
-  原版 1.4.12 桥接不导出帧契约。
-- 对受支持的 Lightwarden + RenoDX 组合，需安装并启用 RenoDX DLSS5 NR
-  （`renodx-dlss5.addon64`）与 Lightwarden。
+- 发布压缩包已在 `runtime\` 内包含支持帧生成契约的 `dlss5-bridge.addon64`
+  分支版本（`1.4.12-fgcontract2`）。没有已加载的桥接时，FFXIVFrameGen 会自动
+  加载它；把分支版本放在顶层由 ReShade 加载也同样可用。原版桥接没有只读帧导出，
+  必须替换为分支版本。
+- 已安装并启用 Lightwarden。
+- RenoDX DLSS5 NR（`renodx-dlss5.addon64`）是可选项。没有 RenoDX 时，随附桥接的
+  D3D12 会话使用原生 DLSS-SR 镜像而不是神经渲染；帧生成仍然可用。
 - `nvngx_dlssg.dll` 版本 **310.9.16.0**（取自现有 runtime）。不要替换
-  `nvngx_dlss.dll` 或 `nvngx_dlssnr.dll`。
-1.0.0 不使用旧的私有 Streamline 运行时（`sl.*.dll`）或
+  游戏现有的 `nvngx_dlss.dll`；`nvngx_dlssnr.dll` 只在启用 RenoDX 时需要。
+1.1.0 不使用旧的私有 Streamline 运行时（`sl.*.dll`）或
 `FFXIVFrameGenWorker.exe` 路线。
 
 ## 安装
 
 1. 关闭 FFXIV。
-2. 保持现有 ReShade、RenoDX DLSS5 NR、Lightwarden 以及 `nvngx_dlss.dll` /
-   `nvngx_dlssnr.dll` 的安装不变。
+2. 保持现有 ReShade、Lightwarden 以及游戏已有的 `nvngx_dlss.dll` 安装不变。
+   如果使用 RenoDX DLSS5 NR，也保持其插件与 `nvngx_dlssnr.dll`；RenoDX 不是必需的。
 3. 将 `build\addon\Release\FFXIVFrameGen.addon64` 复制到游戏目录，与
    `ffxiv_dx11.exe` 同级（或放到 ReShade 的 `AddonPath` 指向的目录）。
-4. 将本仓库构建的 `dlss5-bridge.addon64`（`1.4.12-fgcontract2`）放到 ReShade
-   加载插件的位置，用其替换原版桥接。保留原文件的备份。
+4. 将发布压缩包中的 `dlss5-bridge.addon64`（`1.4.12-fgcontract2`）保留在
+   `FFXIVFrameGen.addon64` 旁的 `runtime\dlss5-bridge.addon64`。ReShade 不会扫描
+   该子目录，由 FFXIVFrameGen 自己加载它。把分支版本放在顶层由 ReShade 加载也
+   可以；但顶层若还有原版桥接，必须替换。
 5. 将 `nvngx_dlssg.dll` 310.9.16.0 放在 `ffxiv_dx11.exe` 同级目录，或放入插件的
    `runtime` 目录（`paths.runtime_dir=runtime` 时的默认位置）。放在私有目录时，
-   插件会在桥接打开 NGX 前从该目录预加载它。不要改动其他 NVIDIA DLL。
+   插件会在桥接打开 NGX 前从该目录预加载它。随附的 runtime 桥接还需要在自身旁
+   放有 `nvngx_dlss.dll`：如果缺少 `runtime\nvngx_dlss.dll`，FFXIVFrameGen 会在
+   启动时把游戏现有的那份复制过去。发布压缩包不重新分发任何 NVIDIA DLL。
 6. 以无边框窗口或窗口模式启动游戏。首次启动会生成 `FFXIVFrameGen.ini`，默认
    关闭帧生成；其余默认值已经可用：
 
@@ -106,9 +118,9 @@
    把 INI 中的该值设为 `1`。
 
 如果游戏目录不可写，可以把 ReShade 的 `[ADDON] AddonPath` 指向一个可写的插件
-目录，里面放各 add-on 和 fork 后的桥接，并把 `nvngx_dlssg.dll` 放在该目录的
-`runtime` 子目录。这种布局不会改动游戏、桥接、RenoDX、Lightwarden 的原始文件
-和 shader。
+目录，里面放各 add-on 和 `runtime\dlss5-bridge.addon64`，并把 `nvngx_dlssg.dll`
+放在该目录的 `runtime` 子目录。游戏现有的 `nvngx_dlss.dll` 会自动复制到
+`runtime`。这种布局不会改动游戏、RenoDX、Lightwarden 的原始文件和 shader。
 
 RTSS、MSI Afterburner 等 HUD 叠加工具会与插件的呈现路径发生 **swapchain 抢占
 冲突**（swapchain preemption conflict），导致帧生成无法使用；如需使用帧生成，
@@ -129,9 +141,9 @@ RTSS、MSI Afterburner 等 HUD 叠加工具会与插件的呈现路径发生 **s
 |---|---|---|
 | `general.frame_generation_enabled` | `0` | DLSS-G 2x 帧生成总开关，也可在 ReShade 叠加界面中即时修改。 |
 | `general.multiplier` | `2` | 必须为 `2`；其他值会被拒绝并改回 `2`。在叠加界面中显示为固定的 2x。 |
-| `compat.require_renodx_nr` | `0` | 未加载 RenoDX DLSS5 NR 时拒绝启动。 |
+| `compat.require_renodx_nr` | `0` | 可选检查：未加载 RenoDX DLSS5 NR 时拒绝启动。独立模式下保持 `0`。 |
 | `compat.require_lightwarden` | `0` | 未加载 Lightwarden 时拒绝启动。 |
-| `paths.runtime_dir` | `runtime` | `nvngx_dlssg.dll` 的私有目录，相对于插件目录。 |
+| `paths.runtime_dir` | `runtime` | 随附桥接、`nvngx_dlssg.dll` 以及自动暂存的 `nvngx_dlss.dll` 所在的私有目录，相对于插件目录。 |
 | `dev.display` | `composition` | `composition` 在游戏窗口上使用 DirectComposition 图层；`popup` 使用独立的点击穿透窗口。 |
 | `dev.ngx_session` | `bridge` | 加入桥接的 NGX 会话。`own` 会打开第二个会话，可能干扰 RenoDX NR。 |
 | `dev.overlay_only` | `0` | 仅测试显示层：不生成帧。 |
@@ -147,7 +159,7 @@ ReShade。
 ## 构建
 
 需求：带有 C++ 桌面开发工作负载的 Visual Studio 2026、CMake 3.25+ 和 Windows
-SDK。`build.ps1` 选择 Visual Studio 18 2026 的 x64 生成器。1.0.0 源码树使用
+SDK。`build.ps1` 选择 Visual Studio 18 2026 的 x64 生成器。1.1.0 源码树使用
 MSVC 19.52 构建。
 
 ```powershell
@@ -169,7 +181,7 @@ test host 可以放在包含插件、ReShade 的 `dxgi.dll` 和 INI 的目录中
 `[dev] synthetic_dlssg_inputs=1` 在插件自己的 NGX 会话上用合成 guide 输入测试
 DLSS-G。这两个开发者开关都不用于正常 FFXIV 游玩。
 
-## RenoDX 桥接扩展
+## 桥接扩展与独立模式
 
 随仓库附带的 `third_party/dlss5-bridge` 分支版本增加了只读导出：
 
@@ -183,8 +195,14 @@ FfxivFgBridge_GetFrameV1(FfxivFgBridgeFrameV1*)
 作为 `dlss5-bridge.addon64`（`1.4.12-fgcontract2`）安装。源码差异见
 [docs/dlss5-bridge-fgcontract.patch](docs/dlss5-bridge-fgcontract.patch)。
 
-1.0.0 使用这个契约向进程内 DLSS-G 调用提供输入，并保持游戏交换链、ReShade
-效果、RenoDX NR 和 Lightwarden 不变。它不使用 Streamline、工作进程或托管运行时。
+存在顶层分支版本时，FFXIVFrameGen 直接使用它；否则会在 ReShade 初始化结束后自行
+加载 `runtime\dlss5-bridge.addon64`。加载前，如果 `runtime` 中缺少
+`nvngx_dlss.dll`，插件会把游戏现有的那份复制过去，因为 NGX 会从桥接自己的目录
+读取原生 DLSS 模型。未安装 RenoDX 时，桥接的 D3D12 会话就是普通的原生 DLSS-SR
+镜像，仍会提供只读的深度/运动/抖动导出，FFXIVFrameGen 随后在该会话上创建 DLSS-G。
+
+1.1.0 无论是否使用 RenoDX，都保持游戏交换链、ReShade 效果和 Lightwarden 不变；
+不使用 Streamline、工作进程或托管运行时。
 
 ## 项目结构
 

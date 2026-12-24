@@ -16,6 +16,7 @@
 #include <iterator>
 #include <mutex>
 #include <string>
+#include <thread>
 
 #include "ffxiv_framegen/config.hpp"
 #include "ffxiv_framegen/camera_provider.hpp"
@@ -144,11 +145,11 @@ namespace ffxiv_framegen
 		// The bridge opens NGX with the game executable's directory. Preload the
 		// model from the private runtime so its feature lookup finds this module
 		// even when nvngx_dlssg.dll cannot be placed beside ffxiv_dx11.exe.
-		void preload_inprocess_dlssg_model()
+		void preload_inprocess_dlssg_model(const std::filesystem::path &runtime_dir)
 		{
 			if (GetModuleHandleW(L"nvngx_dlssg.dll") != nullptr)
 				return;
-			const auto path = g_environment.runtime_dir / L"nvngx_dlssg.dll";
+			const auto path = runtime_dir / L"nvngx_dlssg.dll";
 			std::error_code ec;
 			if (!std::filesystem::is_regular_file(path, ec))
 				return;
@@ -158,6 +159,94 @@ namespace ffxiv_framegen
 			else
 				log_warn("In-process FG: failed to preload " + path.string() + " (error " +
 				         std::to_string(GetLastError()) + ")");
+		}
+
+		// The bundle carries the fork needed by the standalone path. ReShade
+		// normally loads a top-level dlss5-bridge.addon64 before us; if that
+		// did not happen, load the private copy ourselves after AddonInit has
+		// returned so its own ReShade registration is not re-entrant.
+		// Returns true when a worker was started to load the bundled bridge.
+		// In that case the bridge runs from runtime\, and NGX reads its native
+		// DLSS model from the bridge's own folder. Stage the game's existing
+		// nvngx_dlss.dll there before loading the bridge: with it absent, the
+		// mirror's D3D12 session reports all capabilities as zero and answers
+		// UnableToInitializeFeature. Neither NVIDIA model is redistributed;
+		// the copy comes from the user's game directory.
+		bool start_bundled_bridge_if_needed(const Config &config)
+		{
+			if (!g_environment.is_ffxiv || !uses_inprocess_route(config) || config.overlay_only)
+				return false;
+
+			if (const HMODULE loaded = GetModuleHandleW(L"dlss5-bridge.addon64"); loaded != nullptr)
+			{
+				if (GetProcAddress(loaded, "FfxivFgBridge_GetFrameV1") == nullptr)
+					log_warn("dlss5-bridge.addon64 is loaded but has no FFXIV frame export; "
+					         "replace it with the bundled fork for the standalone path.");
+				return false;
+			}
+
+			const auto bundled = g_environment.runtime_dir / L"dlss5-bridge.addon64";
+			std::error_code ec;
+			if (!std::filesystem::is_regular_file(bundled, ec))
+			{
+				log_warn("No dlss5-bridge.addon64 is loaded and no bundled copy exists at " +
+				         bundled.string() +
+				         ". Place the bridge fork at runtime\\dlss5-bridge.addon64 or load it as a "
+				         "top-level ReShade add-on.");
+				return false;
+			}
+
+			log_info("No dlss5-bridge.addon64 is loaded; loading the bundled standalone fork from " +
+			         bundled.string());
+			const auto runtime_dir = g_environment.runtime_dir;
+			const auto game_dir = g_environment.game_dir;
+			const auto addon_dir = g_environment.addon_dir;
+			std::thread([bundled, runtime_dir, game_dir, addon_dir] {
+				// Let ReShade finish AddonInit before the bridge registers itself.
+				std::this_thread::sleep_for(std::chrono::milliseconds(200));
+				const auto native_model = runtime_dir / L"nvngx_dlss.dll";
+				std::error_code ec;
+				if (!std::filesystem::is_regular_file(native_model, ec))
+				{
+					const std::filesystem::path sources[] = {
+						game_dir / L"nvngx_dlss.dll",
+						addon_dir / L"nvngx_dlss.dll",
+					};
+					for (const auto &source : sources)
+					{
+						if (!std::filesystem::is_regular_file(source, ec))
+							continue;
+						std::filesystem::copy_file(
+							source, native_model, std::filesystem::copy_options::none, ec);
+						if (!ec)
+						{
+							log_info("Standalone bridge: staged the game's nvngx_dlss.dll in runtime from " +
+							         source.string());
+							break;
+						}
+						log_warn("Standalone bridge: could not copy " + source.string() + " to " +
+						         native_model.string() + ": " + ec.message());
+					}
+					if (!std::filesystem::is_regular_file(native_model, ec))
+						log_warn("Standalone bridge: nvngx_dlss.dll is missing from runtime\\ and could "
+						         "not be copied from the game or add-on directory; the native DLSS mirror "
+						         "cannot initialize.");
+				}
+				HMODULE bridge = LoadLibraryExW(bundled.c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
+				if (bridge == nullptr)
+				{
+					log_error("Standalone bridge: failed to load bundled dlss5-bridge.addon64 (error " +
+					          std::to_string(GetLastError()) + ")");
+					return;
+				}
+				if (GetProcAddress(bridge, "FfxivFgBridge_GetFrameV1") == nullptr)
+					log_warn("Standalone bridge: the loaded add-on does not export FfxivFgBridge_GetFrameV1.");
+				else
+					log_info("Standalone bridge: dlss5-bridge fork loaded by FFXIVFrameGen; "
+					         "the native DLSS mirror can supply depth/motion without RenoDX.");
+				preload_inprocess_dlssg_model(runtime_dir);
+			}).detach();
+			return true;
 		}
 
 		DXGI_COLOR_SPACE_TYPE dxgi_color_space(reshade::api::color_space space)
@@ -616,8 +705,12 @@ extern "C" __declspec(dllexport) BOOL AddonInit(HMODULE module, HMODULE reshade_
 	}
 	else if (uses_inprocess_route(config))
 	{
-		if (!config.overlay_only)
-			preload_inprocess_dlssg_model();
+		const bool bridge_already_loaded = GetModuleHandleW(L"dlss5-bridge.addon64") != nullptr;
+		if (!config.overlay_only && bridge_already_loaded)
+			preload_inprocess_dlssg_model(g_environment.runtime_dir);
+		const bool bridge_pending = start_bundled_bridge_if_needed(config);
+		if (!config.overlay_only && !bridge_already_loaded && !bridge_pending)
+			preload_inprocess_dlssg_model(g_environment.runtime_dir);
 		configure_inprocess_fg(
 			config, g_environment.runtime_dir, g_environment.game_dir, log_path.parent_path());
 		if (g_blocked)

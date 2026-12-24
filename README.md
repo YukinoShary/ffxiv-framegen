@@ -3,20 +3,22 @@
 English | [简体中文](README.zh-CN.md)
 
 A native C++20 ReShade add-on for **Final Fantasy XIV (DirectX 11)** that adds
-**DLSS Frame Generation (DLSS-G) at 2x**. The existing **RenoDX DLSS5 Neural
-Rendering (DLSSNR)**, **Lightwarden** and ReShade effect stack stay in place;
-the add-on only supplies frame generation and its presentation layer.
+**DLSS Frame Generation (DLSS-G) at 2x**. The existing **Lightwarden** and
+ReShade effect stack stay in place. **RenoDX DLSS5 Neural Rendering (DLSSNR)**
+is optional: the add-on can load its own bridge fork and drive a native
+DLSS-SR mirror without RenoDX installed.
 
-> **Release status: v1.0.0 (`directcomposition`)**
+> **Release status: v1.1.0 (`directcomposition`)**
 > The single-process route has been built with MSVC and exercised in FFXIV on
-> Windows with ReShade 6.8.0, Lightwarden and RenoDX DLSS5 NR. DirectComposition
-> is the default release presentation path. The popup presenter remains
-> available as the developer option `dev.display=popup`.
+> Windows with ReShade 6.8.0 and Lightwarden, both with RenoDX DLSS5 NR and
+> without RenoDX or a top-level bridge add-on. DirectComposition is the default
+> release presentation path. The popup presenter remains available as the
+> developer option `dev.display=popup`.
 >
-> In the tested Lightwarden + RenoDX environment, normal in-game rendering is
-> about 30 fps natively and the add-on displays generated frames alongside the
-> real ones at about 60 fps. Opening title, character-select and loading/fade
-> screens can run faster before the in-world workload begins.
+> In the tested in-world scenes, the standalone bridge ran at about 33 fps
+> natively and the add-on displayed generated and real frames at about 66 fps.
+> Opening title, character-select and loading/fade screens run much faster
+> before the in-world workload begins.
 >
 > No worker process and no Streamline runtime are required.
 
@@ -33,7 +35,7 @@ Everything runs inside `ffxiv_dx11.exe`:
    DirectComposition layer to the game's own window, so there is no second
    window and no focus or mouse handling. `dev.display=popup` is the separate
    click-through window from 0.4.0, kept as a developer option.
-4. The game's own swapchain, ReShade, RenoDX NR and Lightwarden are not
+4. The game's own swapchain, ReShade, Lightwarden and (when present) RenoDX NR are not
    replaced. If anything fails, the layer or popup hides and the normal game
    remains visible.
 
@@ -48,6 +50,10 @@ generation.
   disable frame generation live and saves the choice back to the INI.
 - In-process DLSS-G 2x through NGX, joining the `dlss5-bridge` NGX session with
   `dev.ngx_session=bridge` by default.
+- Self-contained bridge bootstrap: when no `dlss5-bridge.addon64` is loaded,
+  FFXIVFrameGen loads `runtime\dlss5-bridge.addon64` itself. The bundled fork
+  mirrors the game's native DLSS-SR into its own D3D12 session, so depth,
+  motion and jitter remain available with no RenoDX plugin installed.
 - Depth, motion vectors, jitter and reset state from the bridge's contract v2.
 - Native camera capture from the engine's queued jitter getter, with
   Lightwarden depth and DoF-bridge lens data as fallbacks.
@@ -71,31 +77,42 @@ generation.
   Graphics.
 - [ReShade 6.8.0](https://reshade.me/) with full add-on support installed as
   `dxgi.dll`.
-- The frame-generation-capable `dlss5-bridge.addon64` fork
-  (`1.4.12-fgcontract2`). The stock 1.4.12 bridge does not export the frame
-  contract.
-- RenoDX DLSS5 NR (`renodx-dlss5.addon64`) and Lightwarden installed and
-  enabled for the supported Lightwarden + RenoDX stack.
+- The fork `dlss5-bridge.addon64` (`1.4.12-fgcontract2`) is included under
+  `runtime\` in the release archive. FFXIVFrameGen loads it automatically when
+  no bridge add-on is already loaded; a top-level fork loaded by ReShade also
+  works. The stock bridge lacks the read-only frame export and must be
+  replaced by the fork.
+- Lightwarden installed and enabled.
+- RenoDX DLSS5 NR (`renodx-dlss5.addon64`) is optional. Without it, the
+  bundled bridge's D3D12 session uses a native DLSS-SR mirror instead of
+  neural rendering; frame generation still works.
 - `nvngx_dlssg.dll` version **310.9.16.0** (from the existing runtime). Do not
-  replace `nvngx_dlss.dll` or `nvngx_dlssnr.dll`.
+  replace the game's `nvngx_dlss.dll`; `nvngx_dlssnr.dll` is only needed when
+  using RenoDX.
 The old private Streamline runtime (`sl.*.dll`) and the
-`FFXIVFrameGenWorker.exe` route are not used by 1.0.0.
+`FFXIVFrameGenWorker.exe` route are not used by 1.1.0.
 
 ## Installation
 
 1. Close FFXIV.
-2. Keep your ReShade, RenoDX DLSS5 NR, Lightwarden and `nvngx_dlss.dll` /
-   `nvngx_dlssnr.dll` installation as it is.
+2. Keep your ReShade, Lightwarden and the game's existing `nvngx_dlss.dll`
+   installation as it is. If you use RenoDX DLSS5 NR, keep its add-on and
+   `nvngx_dlssnr.dll` too; RenoDX is not required.
 3. Copy `FFXIVFrameGen.addon64` from `build\addon\Release` into the game folder
    beside `ffxiv_dx11.exe` (or into the folder selected by ReShade's
    `AddonPath`).
-4. Put the forked `dlss5-bridge.addon64` (`1.4.12-fgcontract2`) where ReShade
-   loads add-ons from, replacing the stock bridge. Keep a backup of the old
-   file.
+4. Keep the forked `dlss5-bridge.addon64` (`1.4.12-fgcontract2`) from the
+   archive at `runtime\dlss5-bridge.addon64` beside FFXIVFrameGen.addon64.
+   ReShade does not scan that subdirectory, so FFXIVFrameGen loads it itself.
+   Putting the fork at the top level where ReShade loads add-ons also works;
+   a stock bridge in that location must be replaced.
 5. Put `nvngx_dlssg.dll` 310.9.16.0 beside `ffxiv_dx11.exe`, or in the add-on's
    `runtime` directory (the default `paths.runtime_dir=runtime`). In the latter
    case the add-on preloads it from that private directory before the bridge
-   opens NGX. Do not touch the other NVIDIA DLLs.
+   opens NGX. The bundled runtime bridge also needs `nvngx_dlss.dll` beside
+   itself: if `runtime\nvngx_dlss.dll` is missing, FFXIVFrameGen copies the
+   game's existing file there on startup. The release archive does not
+   redistribute any NVIDIA DLLs.
 6. Start the game in borderless-windowed or windowed mode. The first launch
    creates `FFXIVFrameGen.ini` with frame generation off; the rest of the
    defaults are ready to use:
@@ -122,8 +139,9 @@ The old private Streamline runtime (`sl.*.dll`) and the
    Alternatively, set that value to `1` in the INI before launching.
 
 If the game directory is not writable, point ReShade's `[ADDON] AddonPath` at a
-writable add-on folder containing the add-ons and the fork, and keep
-`nvngx_dlssg.dll` in that folder's `runtime` directory. The bridge, RenoDX,
+writable add-on folder containing the add-ons and `runtime\dlss5-bridge.addon64`,
+and keep `nvngx_dlssg.dll` in that folder's `runtime` directory. The game's
+existing `nvngx_dlss.dll` is staged into `runtime` automatically. RenoDX,
 Lightwarden and the game's shader files remain unchanged by this layout.
 
 HUD overlays such as RTSS and MSI Afterburner conflict with the add-on over
@@ -148,9 +166,9 @@ effect on restart.
 |---|---|---|
 | `general.frame_generation_enabled` | `0` | Master switch for DLSS-G 2x generation. Also editable live in the ReShade overlay. |
 | `general.multiplier` | `2` | Must be `2`; any other value is rejected and replaced with `2`. Shown as fixed 2x in the overlay. |
-| `compat.require_renodx_nr` | `0` | Refuse to start if RenoDX DLSS5 NR is not loaded. |
+| `compat.require_renodx_nr` | `0` | Optional opt-in guard: refuse to start if RenoDX DLSS5 NR is not loaded. Leave at `0` for standalone use. |
 | `compat.require_lightwarden` | `0` | Refuse to start if Lightwarden is not loaded. |
-| `paths.runtime_dir` | `runtime` | Private directory for `nvngx_dlssg.dll`; relative to the add-on. |
+| `paths.runtime_dir` | `runtime` | Private directory for the bundled bridge, `nvngx_dlssg.dll` and the staged `nvngx_dlss.dll`; relative to the add-on. |
 | `dev.display` | `composition` | `composition` uses a DirectComposition layer on the game window; `popup` uses a separate click-through window. |
 | `dev.ngx_session` | `bridge` | Join the bridge's NGX session. `own` opens a second session and may disturb RenoDX NR. |
 | `dev.overlay_only` | `0` | Display-layer test only: no frames are generated. |
@@ -167,7 +185,7 @@ can mirror log lines to ReShade.
 
 Requirements: Visual Studio 2026 with the C++ desktop workload, CMake 3.25+ and
 the Windows SDK. `build.ps1` selects the Visual Studio 18 2026 x64 generator.
-The 1.0.0 tree was built with MSVC 19.52.
+The 1.1.0 tree was built with MSVC 19.52.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\build.ps1
@@ -189,7 +207,7 @@ layer without generation; `[dev] synthetic_dlssg_inputs=1` exercises DLSS-G on
 the add-on's own NGX session with synthetic guide inputs. Neither developer
 switch is used in normal FFXIV play.
 
-## RenoDX bridge extension
+## Bridge extension and standalone mode
 
 The vendored fork at `third_party/dlss5-bridge` adds the read-only export:
 
@@ -205,9 +223,17 @@ of the fork as `dlss5-bridge.addon64` (`1.4.12-fgcontract2`). The source
 difference is in
 [docs/dlss5-bridge-fgcontract.patch](docs/dlss5-bridge-fgcontract.patch).
 
-1.0.0 uses this contract to feed the in-process DLSS-G call and leaves the
-game's swapchain, ReShade effects, RenoDX NR and Lightwarden intact. It does not
-include Streamline, a worker process or a managed runtime.
+FFXIVFrameGen uses a loaded top-level fork when present; otherwise it loads
+`runtime\dlss5-bridge.addon64` itself after ReShade initialization. Before
+loading it, the add-on copies the game's existing `nvngx_dlss.dll` into
+`runtime` if that file is not already there, because NGX reads its native DLSS
+model from the bridge's own directory. With RenoDX absent, the bridge's D3D12
+session is a normal native DLSS-SR mirror; it still supplies the read-only
+depth/motion/jitter export, and FFXIVFrameGen creates DLSS-G on that session.
+
+1.1.0 keeps the game's swapchain, ReShade effects and Lightwarden intact, with
+or without RenoDX. It does not include Streamline, a worker process or a
+managed runtime.
 
 ## Project layout
 
